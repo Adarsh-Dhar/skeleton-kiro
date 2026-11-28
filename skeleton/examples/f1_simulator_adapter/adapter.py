@@ -2,9 +2,7 @@
 
 This is NOT connected to any Formula 1 team, simulator licence or live telemetry feed. All values come
 from an invented smooth response surface (aero balance, suspension stiffness, drag) plus seeded noise, and every
-measurement is tagged ``metadata['synthetic'] = True``. Recorded telemetry (e.g. exported from a simulator) can
-be imported with :func:`measurements_from_telemetry_csv`; imported rows are tagged ``synthetic = False`` and
-``source = 'telemetry-import'``.
+measurement is tagged ``metadata['synthetic'] = True``.
 
 Factors : front_wing (deg 0-50), rear_wing (deg 0-50), suspension (stiffness 1-11), optionally tyre_pressure_psi
 Metrics : lap_time (s), sector_1/2/3 (s), stability (score 0-100), top_speed (km/h), tyre_degradation (percent)
@@ -146,32 +144,3 @@ class SyntheticF1Adapter:
         return None
 
 
-def measurements_from_telemetry_csv(run_id: str, csv_text: str, *, source: str = "telemetry-import") -> list[Measurement]:
-    """Import recorded telemetry: columns ``sector_1,sector_2,sector_3`` (seconds) and optional
-    ``stability``, ``top_speed``, ``tyre_degradation``. One row per lap; ``lap_time`` is derived as the
-    sector sum. Rows are tagged ``synthetic=False`` (recorded) with the supplied ``source``."""
-    rows = list(csv.DictReader(io.StringIO(csv_text)))
-    if not rows:
-        raise AdapterError("telemetry CSV has no rows")
-    out: list[Measurement] = []
-    for i, row in enumerate(rows):
-        try:
-            s = [float(row[f"sector_{k}"]) for k in (1, 2, 3)]
-        except (KeyError, ValueError, TypeError) as exc:
-            raise AdapterError(f"row {i + 2}: sector_1..3 must be numeric ({exc})") from exc
-        values = {"sector_1": s[0], "sector_2": s[1], "sector_3": s[2], "lap_time": sum(s)}
-        for extra in ("stability", "top_speed", "tyre_degradation"):
-            if row.get(extra) not in (None, ""):
-                values[extra] = float(row[extra])
-        for metric, v in values.items():
-            out.append(
-                Measurement(
-                    run_id=run_id,
-                    metric=metric,
-                    value=v,
-                    unit=UNITS[metric],
-                    source=source,
-                    metadata={"synthetic": False, "imported": True, "lap": i + 1, "row": i + 2},
-                )
-            )
-    return out

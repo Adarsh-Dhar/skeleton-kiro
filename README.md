@@ -9,7 +9,7 @@ The workspace holds two independent applications that share one database. The SD
 
 | App | Port | Domain | What it does |
 |---|---|---|---|
-| [**F1 SETUP LAB**](f1-setup-lab/README.md) | 8001 | Formula 1 | Two workspaces, built on the SDK: **Setup Engineering** (setup experiments on a synthetic vehicle model or imported telemetry) and **Historical F1** (real sessions imported from [OpenF1](https://openf1.org), free, 2023 onwards: laps, telemetry, track map, running order, results, gaps, pit stops, race control, team radio, weather) |
+| [**F1 SETUP LAB**](f1-setup-lab/README.md) | 8001 | Setup engineering | Car-setup experiments on one of two simulation sources: the **synthetic vehicle model** (an invented response surface for fast screening) or the **Speed Dreams** open-source racing simulator (real simulator output; not Formula 1). Design, run monitor, analysis, optimisation and reports, all built on the SDK |
 | [**WATTWISE LAB**](wattwise-lab/README.md) | 8002 | Household electricity | Household/EV model + simulator adapter, tariffs, smart-meter import and baseline, electricity screens, built on the SDK |
 
 How both apps use the SDK: each builds an `ExperimentSpec`, registers an app-owned adapter in an `AdapterRegistry`, and calls `ExperimentService`
@@ -55,22 +55,10 @@ migrations (`python -m db.migrate [--status]`), and the app-scoped view of the S
 |---|---|---|
 | `experiments`, `runs`, `measurements`, … | SDK (created by the unmodified `SQLiteExperimentRepository`) | WATTWISE and F1 setup experiments |
 | `app_experiment_owner`, `app_schema_version` | `db` | which app owns each experiment (an app sees only its own); schema version |
-| `f1_*` | F1 SETUP LAB | OpenF1 historical sessions (laps, telemetry, track location, weather, race datasets) and import jobs (`f1_hist_*`, `f1_import_job`) |
 | `ww_*` | WATTWISE LAB | household settings, tariff library, historical meter imports and readings |
 
-There are no other stores: no per-app databases, Parquet files, JSON tariff file, evidence files or browser storage. One thing outside the
-database is not application data: the OpenF1 answer cache (`data/openf1-cache/`). WATTWISE ships no demo data; its synthetic sandbox pack
+There are no other stores: no per-app databases, Parquet files, JSON tariff file, evidence files or browser storage. WATTWISE ships no demo data; its synthetic sandbox pack
 lives in `wattwise-lab/demo-sandbox/` and only ever uses its own database.
-
-**Historical F1 analysis features** (details in the [F1 SETUP LAB README](f1-setup-lab/README.md)): championship standings, wind direction,
-driver headshots and team colours, season comparison across imported sessions, mini-sector analysis, tyre degradation, and CSV/HTML export.
-Headshots and team colours appear only for sessions imported after this change (re-import with force to refresh). Tyre slopes do not correct
-for fuel burn. Mini-sector distance is an estimate.
-
-**F1 SETUP LAB 2.1 has setup engineering and the historical data.** Migrations 9 and 10
-(run automatically on start) restored and then removed the tables of a recorded-stint feature that no longer exists, and the database is first copied to `data/backups/<UTC time>/`. FastF1 is not supported:
-migration 8 removed any FastF1 sessions and import jobs, and historical data comes from OpenF1 only. OpenF1 sessions, WATTWISE rows and the SDK
-tables are kept.
 
 **Upgrading WATTWISE from an earlier version** (with `wattwise.db`, `tariffs.json`):
 
@@ -86,14 +74,15 @@ Re-running is safe. Household settings in a browser are uploaded the next time W
 
 | Label | Where it comes from |
 |---|---|
-| F1 `HISTORICAL F1 · OPENF1` | real Formula 1 timing and telemetry from the free, unofficial OpenF1 API; values estimated from it are listed per session |
-| F1 `SYNTHETIC` | everything the F1 Simulator produces: an invented vehicle model, not real telemetry |
+| F1 `SPEED DREAMS SIMULATION` | measurements produced by the Speed Dreams open-source racing simulator (not Formula 1, not real-car data) |
+| F1 `SYNTHETIC` | everything the synthetic vehicle model produces: an invented response surface, not real telemetry |
 | WATTWISE inputs | yours (bill, meter export, labels, vehicle documents) or a cited source, each with a source record; no built-in example household ([data sources](wattwise-lab/docs/DATA_SOURCES.md)) |
 | WATTWISE `historical_measured` | your imported meter readings (`…_priced` = priced with the tariff you entered) |
 | WATTWISE `projected` | model estimate for a schedule |
 | WATTWISE `measured_schedule` | readings after actually running a schedule at home |
 
-Savings are only real when measured.
+Savings are only real when measured. Speed Dreams results describe the simulator's model only; they are predictions about that
+model, not about Formula 1 cars.
 
 ## Use the TRIALFORGE SDK in your own app
 
@@ -413,8 +402,8 @@ run; `--reuse` keeps it), builds the TRIALFORGE wheel into `skeleton/dist/`, ins
 package and both apps with their test dependencies, and checks that WATTWISE uses the SDK from that environment's `site-packages` (not the
 source tree) and that F1 SETUP LAB also uses the installed SDK and does not depend on FastF1. It then builds the other packages, lints, compiles every Python file, checks JavaScript and shell syntax, runs the SDK, root,
 F1 and WATTWISE test suites and the browser tests (when Playwright's Chromium is installed; `INSTALL_CHROMIUM=1` downloads it), and prints
-PASSED / FAILED / SKIPPED / UNAVAILABLE separately. Opt-in: `RUN_NETWORK_TESTS=1` (real OpenF1 imports of five sessions from 2023 to 2026,
-no account; takes several minutes), `RUN_START_SMOKE=1` (startup smoke, below). The real-household check is always listed as a SKIPPED manual
+PASSED / FAILED / SKIPPED / UNAVAILABLE separately. Opt-in: `RUN_SPEEDDREAMS_TESTS=1` (real Speed Dreams simulator runs;
+needs an installation), `RUN_START_SMOKE=1` (startup smoke, below). The real-household check is always listed as a SKIPPED manual
 gate. Skipped and unavailable checks are not passes.
 
 **Startup smoke (`RUN_START_SMOKE=1`).** Starts F1 SETUP LAB and WATTWISE LAB with the official `scripts/start-f1.sh` and
@@ -462,7 +451,7 @@ These need you, your data or your bill. The code prepares them but cannot comple
 ## Limitations
 
 SQLite only (one file, WAL; fine for one user and two app processes, not a shared server); no authentication (out of scope); single-process
-servers; the household model is deliberately simple; historical F1 data depends on what OpenF1 publishes (2023 onwards); tariff and meter
+servers; the household model is deliberately simple; Speed Dreams results describe the simulator's model only and the synthetic model is invented; tariff and meter
 formats are generic until configured from your own bill and export; statistical limits are those of the SDK (`skeleton/docs/limitations.md`).
 
 ## Layout
@@ -473,6 +462,6 @@ data/trialforge.db  the database (created on first start; not committed)
 scripts/            start scripts, release check, legacy migration
 tests/              root tests (database, migrations, scoping, start scripts, legacy migration)
 skeleton/           the TRIALFORGE SDK (frozen) and its docs
-f1-setup-lab/       F1 SETUP LAB (setup engineering, historical F1 data from OpenF1)
+f1-setup-lab/       F1 SETUP LAB (setup engineering on the synthetic model and Speed Dreams)
 wattwise-lab/       WATTWISE LAB
 ```

@@ -15,6 +15,26 @@ MODES = ("synthetic", "speed_dreams")
 NOTICES = {"synthetic": SYNTHETIC_NOTICE, "speed_dreams": SPEED_DREAMS_NOTICE}
 LABELS = {"synthetic": LABEL_SYNTHETIC, "speed_dreams": LABEL_SPEED_DREAMS}
 
+# Display labels for every factor name a Speed Dreams experiment can use (mapped and discovered parameters).
+# Names that also exist in vehicle_model.FACTORS reuse that label at render time.
+SD_FACTOR_LABELS: dict[str, str] = {
+    "tyre_pressure_psi": "Tyre pressure",
+    "suspension": "Suspension spring stiffness",
+    "front_wing": "Front wing angle",
+    "rear_wing": "Rear wing angle",
+    "front_clift": "Front Clift",
+    "rear_clift": "Rear Clift",
+    "cx": "Drag coefficient (Cx)",
+    "mass": "Car mass",
+    "brake_balance": "Brake balance (front-rear)",
+    "front_ride_height": "Front ride height",
+    "rear_ride_height": "Rear ride height",
+    "front_toe": "Front toe",
+    "rear_toe": "Rear toe",
+    "bellcrank": "Bellcrank ratio",
+    "anti_roll_bar_spring": "Anti-roll bar spring",
+}
+
 
 def notice_for(mode: str) -> str:
     """The data-source notice for a supported mode. An unknown mode is an error, never a default notice."""

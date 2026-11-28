@@ -6,9 +6,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from f1lab.adapters.speed_dreams.factor_mapping import DISCOVERED_PARAMETER_SPECS
 from f1lab.adapters.vehicle_model import FACTORS
 
 METHODS = ("fractional_factorial", "full_factorial", "ofat", "central_composite", "box_behnken", "random")
+
+_DISCOVERED_NAMES = {s.name for s in DISCOVERED_PARAMETER_SPECS}
 
 
 SYNTHETIC_RUN_BUDGET = (4, 200)
@@ -53,6 +56,8 @@ class ExperimentRequest(BaseModel):
     ai_driver: str | None = Field(None, max_length=200)
     session_type: str | None = Field(None, max_length=200)
     laps: int | None = Field(None, ge=1, le=100)
+    # Speed Dreams only: Discovered_Parameters the user opted into as extra factors (Requirement 5.6).
+    extra_parameters: list[str] = Field(default_factory=list, max_length=50)
     experiment_id: str | None = Field(
         None,
         pattern=r"^[a-z0-9][a-z0-9-]{2,40}$",
@@ -85,6 +90,14 @@ class ExperimentRequest(BaseModel):
             given = [k for k, v in opts.items() if v is not None]
             if given:
                 raise ValueError(f"session option(s) {', '.join(given)} are only allowed with mode 'speed_dreams'")
+            if self.extra_parameters:
+                raise ValueError("extra_parameters are only allowed with mode 'speed_dreams'")
+        if self.mode == "speed_dreams":
+            unknown = sorted(set(self.extra_parameters) - _DISCOVERED_NAMES)
+            if unknown:
+                raise ValueError(f"unknown discovered parameter(s): {unknown}; allowed: {sorted(_DISCOVERED_NAMES)}")
+            if len(set(self.extra_parameters)) != len(self.extra_parameters):
+                raise ValueError("extra_parameters contains duplicates")
         return self
 
     @model_validator(mode="after")

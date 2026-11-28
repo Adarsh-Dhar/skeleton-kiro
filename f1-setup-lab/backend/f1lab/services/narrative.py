@@ -7,9 +7,9 @@ from typing import Any
 from trialforge import AnalysisResult, ExperimentResult, RunStatus
 
 from f1lab.adapters.vehicle_model import FACTORS
-from f1lab.provenance import notice_for
+from f1lab.provenance import SD_FACTOR_LABELS, notice_for
 
-LABEL = {k: v["label"] for k, v in FACTORS.items()}
+LABEL = {**{k: v["label"] for k, v in FACTORS.items()}, **SD_FACTOR_LABELS}
 
 
 def run_outcomes(run) -> dict[str, float]:
@@ -68,26 +68,29 @@ def factor_effects(analysis: AnalysisResult, alpha: float, metric: str = "lap_ti
 def recommendation(result: ExperimentResult, analysis: AnalysisResult, alpha: float = 0.05) -> dict[str, Any]:
     """Best feasible observed setup with the evidence behind it (never from an infeasible run)."""
     spec = result.spec
+    mode = spec.metadata.get("mode", "synthetic")
     min_stab = next((c.minimum for c in spec.constraints if c.metric == "stability"), None)
     runs = {r.run_id: r for r in result.runs}
     done = [r for r in result.runs if r.status == RunStatus.COMPLETED]
-    mode = spec.metadata.get("mode", "synthetic")
     caveats = [notice_for(mode)]
     fx = factor_effects(analysis, alpha)
     if not done:
         return {"status": "no_data", "headline": "No completed runs yet.", "reasons": [], "caveats": caveats, **{"effects": fx}}
     if not analysis.best_run_id:
+        why = (f"the stability constraint (minimum {min_stab})" if min_stab is not None
+               else "the experiment's constraints")  # fmt: skip
         return {
             "status": "no_feasible",
-            "headline": f"No run satisfied the stability constraint (minimum {min_stab}).",
+            "headline": f"No run satisfied {why}.",
             "reasons": ["Every completed run violated at least one constraint.",
-                        "Relax the constraint or explore setups with more downforce / better balance."],
+                        "Relax the constraint or explore different setups."],
             "caveats": caveats,
             "effects": fx,
         }  # fmt: skip
     best = runs[analysis.best_run_id]
     o = run_outcomes(best)
-    first = (f"Fastest feasible observed setup: mean lap {o['lap_time']:.3f} s over its stint, stability {o.get('stability', float('nan')):.1f}"
+    stability_txt = f", stability {o['stability']:.1f}" if o.get("stability") is not None else ""
+    first = (f"Fastest feasible observed setup: mean lap {o['lap_time']:.3f} s over its stint{stability_txt}"
              + (f" (minimum {min_stab:g})." if min_stab is not None else "."))
     reasons = [
         first,
@@ -100,7 +103,7 @@ def recommendation(result: ExperimentResult, analysis: AnalysisResult, alpha: fl
         base = sum(run_outcomes(r)["lap_time"] for r in ctl_runs) / len(ctl_runs)
         reasons.append(f"Improvement over the control setup (mean of {len(ctl_runs)} run(s)): {base - o['lap_time']:+.3f} s.")
     faster_infeasible = [i for i in analysis.infeasible_runs if i["objectives"].get("lap_time", 1e9) < o["lap_time"]]
-    if faster_infeasible:
+    if faster_infeasible and min_stab is not None:
         f = min(faster_infeasible, key=lambda i: i["objectives"]["lap_time"])
         reasons.append(f"Faster setups existed ({f['objectives']['lap_time']:.3f} s) but violated the constraint, "
                        f"so the stability limit costs "
@@ -126,11 +129,16 @@ def recommendation(result: ExperimentResult, analysis: AnalysisResult, alpha: fl
     if any(o2.get("lap_time") is None for o2 in [o]):
         caveats.append("Lap time missing for the best run.")
     caveats.extend(analysis.warnings[:3])
-    caveats.append("Associations from this experiment describe the synthetic model; they say nothing about a real car.")
+    if mode == "speed_dreams":
+        caveats.append("Speed Dreams is an open-source racing simulator, not Formula 1 and not a real F1 car; "
+                       "these results describe the simulator's model only. Optimiser proposals are predictions "
+                       "until confirmed by a measured run.")
+    else:
+        caveats.append("Associations from this experiment describe the synthetic model; they say nothing about a real car.")
     _ = seq
     return {
         "status": "recommended",
-        "headline": f"Recommended setup: lap {o['lap_time']:.3f} s at stability {o.get('stability', float('nan')):.1f}",
+        "headline": f"Recommended setup: lap {o['lap_time']:.3f} s" + (f" at stability {o['stability']:.1f}" if o.get("stability") is not None else ""),
         "run_id": best.run_id,
         "setup": {k: round(v, 3) for k, v in best.configuration.items()},
         "expected": {k: round(v, 3) for k, v in o.items()},

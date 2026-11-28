@@ -8,8 +8,7 @@ Legacy stores (defaults; override with the options):
   wattwise-lab/data/wattwise.db           SDK experiment tables of WATTWISE LAB
   wattwise-lab/data/tariffs.json          tariff library
 
-F1 SETUP LAB has no legacy store to migrate: it keeps only OpenF1 historical sessions, which are imported straight into the
-root database.
+F1 SETUP LAB has no legacy store to migrate: its experiments live directly in the root database.
 
 Browser localStorage cannot be read from here: WATTWISE uploads it once automatically the next time it is opened.
 

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "f1-setup-lab"
-version = "2.1.0"
-description = "F1 SETUP LAB: Setup Engineering workspace, built on the TRIALFORGE SDK"
+version = "3.0.0"
+description = "F1 SETUP LAB: Setup Engineering workspace with the Speed Dreams simulator and a synthetic model, built on the TRIALFORGE SDK"
 requires-python = ">=3.11"
 dependencies = [
   "trialforge-core>=0.2.0,<0.3",   # TRIALFORGE SDK (installed from the SDK wheel)

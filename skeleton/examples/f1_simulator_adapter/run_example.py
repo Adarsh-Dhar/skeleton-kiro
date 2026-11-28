@@ -5,7 +5,7 @@ Run:  python -m examples.f1_simulator_adapter.run_example
 
 import asyncio
 
-from examples.f1_simulator_adapter.adapter import SyntheticF1Adapter, measurements_from_telemetry_csv
+from examples.f1_simulator_adapter.adapter import SyntheticF1Adapter
 from trialforge import (
     Constraint,
     ExperimentService,
@@ -63,11 +63,6 @@ async def main() -> None:
         f"best feasible lap {values['lap_time']:.3f}s, stability {values['stability']:.1f}"
     )
     print("best setup:", {k: round(v, 1) for k, v in best.configuration.items()})
-
-    # Import recorded telemetry (here a tiny inline CSV standing in for a simulator export) for one extra lap.
-    csv_text = "sector_1,sector_2,sector_3,stability\n24.1,33.2,23.0,88\n24.0,33.1,23.1,87"
-    ms = measurements_from_telemetry_csv("run-x", csv_text)
-    print("telemetry import:", {m.metric: round(m.value, 2) for m in ms if m.metadata["lap"] == 1}, "(synthetic=False)")
     print("DISCLAIMER: all simulated values are synthetic; no real F1 data is involved.")
 
 

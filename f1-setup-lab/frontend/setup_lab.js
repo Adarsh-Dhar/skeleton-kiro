@@ -55,12 +55,12 @@ async function viewDashboard() {
   const draw = async () => {
     const list = await api('GET', '/api/experiments');
     if (!$('#dash')) return;
-    $('#dash').innerHTML = list.length ? `<table><thead><tr><th>Experiment</th><th>Status</th><th>Progress</th><th>Design</th><th class="num">Best feasible lap</th><th class="num">Stability</th><th>Created</th><th></th></tr></thead><tbody>
-      ${list.map((e) => `<tr class="clickable" data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b><div class="dim mono">${esc(e.id)}</div></td><td>${statusChip(e.status)}</td>
+    $('#dash').innerHTML = list.length ? `<table><thead><tr><th>Experiment</th><th>Source</th><th>Status</th><th>Progress</th><th>Design</th><th class="num">Best feasible lap</th><th class="num">Stability</th><th>Created</th><th></th></tr></thead><tbody>
+      ${list.map((e) => `<tr class="clickable" data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b><div class="dim mono">${esc(e.id)}</div></td><td><span class="chip ${e.mode === 'speed_dreams' ? 'speed_dreams' : 'synthetic'}">${esc((MODE_LABELS[e.mode] || e.mode || '').toLowerCase())}</span></td><td>${statusChip(e.status)}</td>
       <td style="min-width:150px">${progress(e.counts.completed, e.runs_total, 'sm')}<span class="dim mono">${e.counts.completed}/${e.runs_total}${e.counts.failed ? ` &middot; <span class="badc">${e.counts.failed} failed</span>` : ''}</span></td>
-      <td>${esc(e.design_method.replaceAll('_', ' '))}</td><td class="num">${e.best ? fmt(e.best.lap_time, 3) + ' s' : '&mdash;'}</td><td class="num">${e.best ? fmt(e.best.stability, 1) : '&mdash;'}</td>
+      <td>${esc(e.design_method.replaceAll('_', ' '))}</td><td class="num">${e.best ? fmt(e.best.lap_time, 3) + ' s' : '&mdash;'}</td><td class="num">${e.best && e.best.stability != null ? fmt(e.best.stability, 1) : '&mdash;'}</td>
       <td class="dim mono">${esc(e.created_at.slice(0, 16).replace('T', ' '))}</td><td><a class="btn small" href="#/e/${esc(e.id)}/design">Open</a></td></tr>`).join('')}</tbody></table>`
-      : `<div class="empty"><h2>No experiments yet</h2><p>Design a screening experiment, run it on the synthetic simulator, find the setup factors that matter and let the optimiser refine them.</p>
+      : `<div class="empty"><h2>No experiments yet</h2><p>Design a screening experiment on the synthetic model or the Speed Dreams simulator, find the setup factors that matter and let the optimiser refine them.</p>
       <p><button class="btn primary" id="demo">Create demo experiment</button> &nbsp; <a class="btn" href="#/new">Configure my own</a></p></div>`;
     document.querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', (ev) => { if (!ev.target.closest('a')) location.hash = `#/e/${tr.dataset.id}/design`; }));
     $('#demo')?.addEventListener('click', async () => {
@@ -68,22 +68,50 @@ async function viewDashboard() {
     });
     return list;
   };
-  view().innerHTML = `<div class="row"><div><h1>Dashboard</h1><p class="sub">Experiments on the synthetic vehicle simulator</p></div><div class="spacer"></div><a class="btn primary" href="#/new">Create new experiment</a></div><div class="panel" id="dash">Loading&hellip;</div>`;
+  view().innerHTML = `<div class="row"><div><h1>Dashboard</h1><p class="sub">Experiments on the synthetic model and the Speed Dreams simulator</p></div><div class="spacer"></div><a class="btn primary" href="#/new">Create new experiment</a></div><div class="panel" id="dash">Loading&hellip;</div>${simStatusPanel()}`;
+  bindSimStatus();
   const first = await draw();
   poll(async () => { try { const l = await draw(); if (!l.some((e) => ['running', 'queued'].includes(e.status))) clearInterval(pollTimer); } catch (_) {} }, 2000);
   return first;
 }
 
 /* -------------------------------------------------------------- experiments */
+/* Simulator_Status panel: reachable from the Dashboard (0 clicks to see, 1 to re-check). */
+function simStatusPanel() {
+  const s = META?.simulator_status || {};
+  const ok = s.installed;
+  return `<div class="panel" id="sim-status"><div class="row"><h2 style="margin:0">Speed Dreams simulator</h2><div class="spacer"></div>
+    <span class="chip ${ok ? 'completed' : 'failed'}">${ok ? 'installed' : 'not available'}</span>
+    <button class="btn small" id="sim-recheck">Check again</button></div>
+    <table><tbody>
+    <tr><td class="dim">Version</td><td class="mono">${esc(s.version || '—')}</td></tr>
+    <tr><td class="dim">Executable</td><td class="mono" style="word-break:break-all">${esc(s.executable_path || '—')}</td></tr>
+    <tr><td class="dim">Last check</td><td class="mono">${esc(s.checked_at || 'not checked yet')}</td></tr>
+    ${ok ? `<tr><td class="dim">Cars / tracks / AI drivers</td><td class="mono">${(s.cars || []).length} / ${(s.tracks || []).length} / ${(s.ai_drivers || []).length}</td></tr>` : ''}
+    ${!ok && s.reason ? `<tr><td class="dim">Reason</td><td>${esc(s.reason)} — see <span class="mono">${esc(s.install_instructions || 'f1-setup-lab/README.md')}</span></td></tr>` : ''}
+    </tbody></table></div>`;
+}
+function bindSimStatus() {
+  $('#sim-recheck')?.addEventListener('click', async () => {
+    try {
+      META.simulator_status = await api('POST', '/api/meta/simulator-status/check');
+      META.session_options = { cars: META.simulator_status.cars || [], tracks: META.simulator_status.tracks || [], ai_drivers: META.simulator_status.ai_drivers || [], session_types: META.simulator_status.session_types || [] };
+      const modes = META.modes || []; const sd = modes.find((m) => m.id === 'speed_dreams');
+      if (sd) { sd.available = META.simulator_status.installed; sd.reason = META.simulator_status.reason; }
+      toast('Simulator status refreshed', true);
+    } catch (e) { toast(e.message); }
+    const p = $('#sim-status'); if (p) { const tmp = document.createElement('div'); tmp.innerHTML = simStatusPanel(); p.replaceWith(tmp.firstElementChild); bindSimStatus(); }
+  });
+}
 async function viewExperiments() {
   let all = [];
   const paint = () => {
     const q = ($('#xq')?.value || '').trim().toLowerCase(), st = $('#xst')?.value || '';
     const list = all.filter((e) => (!st || e.status === st) && (!q || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q)));
-    $('#xlist').innerHTML = !all.length ? `<div class="empty"><h2>No experiments yet</h2><p>Create an experiment to design a screening run on the synthetic simulator.</p><p><a class="btn primary" href="#/new">Create new experiment</a></p></div>`
+    $('#xlist').innerHTML = !all.length ? `<div class="empty"><h2>No experiments yet</h2><p>Create an experiment to design a screening run on the synthetic model or the Speed Dreams simulator.</p><p><a class="btn primary" href="#/new">Create new experiment</a></p></div>`
       : !list.length ? `<div class="empty"><p>No experiments match the filter.</p></div>`
-      : `<table><thead><tr><th>Experiment</th><th>Status</th><th>Progress</th><th>Design</th><th class="num">Best feasible lap</th><th>Created</th></tr></thead><tbody>
-      ${list.map((e) => `<tr class="clickable" data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b><div class="dim mono">${esc(e.id)}</div></td><td>${statusChip(e.status)}</td>
+      : `<table><thead><tr><th>Experiment</th><th>Source</th><th>Status</th><th>Progress</th><th>Design</th><th class="num">Best feasible lap</th><th>Created</th></tr></thead><tbody>
+      ${list.map((e) => `<tr class="clickable" data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b><div class="dim mono">${esc(e.id)}</div></td><td><span class="chip ${e.mode === 'speed_dreams' ? 'speed_dreams' : 'synthetic'}">${esc((MODE_LABELS[e.mode] || e.mode || '').toLowerCase())}</span></td><td>${statusChip(e.status)}</td>
       <td style="min-width:150px">${progress(e.counts.completed, e.runs_total, 'sm')}<span class="dim mono">${e.counts.completed}/${e.runs_total}${e.counts.failed ? ` &middot; <span class="badc">${e.counts.failed} failed</span>` : ''}</span></td>
       <td>${esc(e.design_method.replaceAll('_', ' '))}</td><td class="num">${e.best ? fmt(e.best.lap_time, 3) + ' s' : '&mdash;'}</td>
       <td class="dim mono">${esc(e.created_at.slice(0, 16).replace('T', ' '))}</td></tr>`).join('')}</tbody></table>`;
@@ -99,7 +127,7 @@ async function viewExperiments() {
     paint();
     return all;
   };
-  view().innerHTML = `<div class="page-head"><div><h1>Experiments</h1><p class="sub">All experiments on the synthetic vehicle simulator</p></div><a class="btn primary" id="xnew" href="#/new">Create new experiment</a></div>
+  view().innerHTML = `<div class="page-head"><div><h1>Experiments</h1><p class="sub">All experiments on the synthetic model and the Speed Dreams simulator</p></div><a class="btn primary" id="xnew" href="#/new">Create new experiment</a></div>
     <div class="row filters" id="xtools" hidden><input id="xq" type="search" placeholder="Search by name or id" aria-label="Search experiments"><select id="xst" aria-label="Filter by status"><option value="">All statuses</option></select></div>
     <div class="panel" id="xlist">Loading&hellip;</div>`;
   $('#xq').addEventListener('input', paint); $('#xst').addEventListener('change', paint);
@@ -108,27 +136,56 @@ async function viewExperiments() {
   return first;
 }
 /* ----------------------------------------------------------- new experiment */
+const SD_UNIT_LABELS = { PSI: 'psi', 'kN/m': 'kN/m', deg: 'deg', kg: 'kg', mm: 'mm', m: 'm', m2: 'm²', none: '' };
+function sdUnit(u) { return SD_UNIT_LABELS[u] ?? u; }
 async function viewNew() {
   const fdef = META.default_factors;
-  view().innerHTML = `<div class="page-head"><div><h1>Create experiment</h1></div><a class="btn" href="#/experiments">Back to experiments</a></div><p class="sub">Define the setup variables, the objective and the stability constraint, then generate the design.</p><div id="err"></div>
+  const modes = META.modes || [{ id: 'synthetic', label: 'Synthetic model', available: true, reason: null }];
+  const sdMode = modes.find((m) => m.id === 'speed_dreams');
+  const sdAvailable = !!(sdMode && sdMode.available);
+  const so = META.session_options || { cars: [], tracks: [], ai_drivers: [], session_types: [] };
+  const sim = META.simulator_status || {};
+  const defaultMode = sdAvailable ? 'speed_dreams' : 'synthetic';
+  const optList = (id, items, label0) => `<select id="${id}">${label0 ? `<option value="">${esc(label0)}</option>` : ''}${items.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select>`;
+  view().innerHTML = `<div class="page-head"><div><h1>Create experiment</h1></div><a class="btn" href="#/experiments">Back to experiments</a></div>
+  <p class="sub">Define the simulation source, the setup variables, the objective and the design, then generate it.</p><div id="err"></div>
   <form id="f" class="grid g21"><div>
     <div class="panel"><h2>1 &middot; Experiment</h2><div class="field"><label for="name">Name</label><input id="name" value="Wing & suspension screening" maxlength="80"></div>
-      <div class="field"><label for="hyp">Hypothesis</label><textarea id="hyp" style="min-height:60px">A rearward aero balance improves lap time while keeping the car stable.</textarea></div></div>
-    <div class="panel"><h2>2 &middot; Setup variables (factors)</h2><table><thead><tr><th>Use</th><th>Factor</th><th>Low</th><th>High</th><th>Unit</th><th>Simulator limits</th></tr></thead><tbody>
+      <div class="field"><label for="hyp">Hypothesis</label><textarea id="hyp" style="min-height:60px">A rearward aero balance improves lap time while keeping the car stable.</textarea></div>
+      <div class="field"><label for="mode">Simulation source</label><select id="mode">
+        ${modes.map((m) => `<option value="${esc(m.id)}" ${m.available ? '' : 'disabled'}>${esc(m.label)}${m.available ? '' : ' (unavailable)'}</option>`).join('')}
+      </select><div class="hint" id="mode-hint"></div></div>
+      <div id="sd-status" class="hint"></div></div>
+    <div class="panel" id="sd-session" hidden><h2>3 &middot; Speed Dreams session</h2>
+      <div class="grid g2">
+        <div class="field"><label for="car">Car</label>${optList('car', so.cars, 'Select a car')}</div>
+        <div class="field"><label for="track">Track</label>${optList('track', so.tracks, 'Select a track')}</div>
+        <div class="field"><label for="aidriver">AI driver</label>${optList('aidriver', so.ai_drivers, 'Select an AI driver')}</div>
+        <div class="field"><label for="stype">Session type</label>${optList('stype', so.session_types, 'Select a session type')}</div>
+        <div class="field"><label for="slaps">Laps</label><input id="slaps" type="number" min="1" max="100" value="5"></div></div>
+      <p class="hint">Lists come from the installed Speed Dreams ${esc(sim.version || '')} at <span class="mono">${esc(sim.executable_path || '')}</span>. Speed Dreams is an open-source simulator, not Formula 1.</p></div>
+    <div class="panel" id="syn-factors"><h2>4 &middot; Setup variables (factors)</h2><table><thead><tr><th>Use</th><th>Factor</th><th>Low</th><th>High</th><th>Unit</th><th>Simulator limits</th></tr></thead><tbody>
       ${Object.entries(META.factors).map(([k, v]) => `<tr><td><input type="checkbox" data-en="${k}" checked></td><td>${esc(v.label)}<div class="dim mono">${k}</div></td>
       <td><input type="number" step="any" data-lo="${k}" value="${fdef[k].low}"></td><td><input type="number" step="any" data-hi="${k}" value="${fdef[k].high}"></td><td class="mono">${esc(v.unit)}</td><td class="mono dim">${v.low} &ndash; ${v.high}</td></tr>`).join('')}
       </tbody></table><p class="hint">Unchecked factors stay at the baseline setup. Two factors or more are required.</p></div>
-    <div class="panel"><h2>3 &middot; Objective &amp; constraint</h2><div class="grid g2"><div class="field"><label>Objective</label><input value="Minimise lap time" disabled></div>
+    <div class="panel" id="sd-factors" hidden><h2>4 &middot; Car setup parameters</h2><div id="sd-carinfo" class="dim">Select a car to list its adjustable parameters.</div>
+      <table id="sd-mapped" hidden><thead><tr><th>Factor</th><th>Setup parameter</th><th class="num">Minimum</th><th class="num">Maximum</th><th>Unit</th></tr></thead><tbody></tbody></table>
+      <div id="sd-extra-wrap" hidden><h3 style="margin-top:14px">Optional discovered parameters</h3><p class="hint">Tick to add a parameter as an extra experiment factor (its full car range is used).</p><div id="sd-extra"></div></div></div>
+    <div class="panel" id="syn-objective"><h2>5 &middot; Objective &amp; constraint</h2><div class="grid g2"><div class="field"><label>Objective</label><input value="Minimise lap time" disabled></div>
       <div class="field"><label for="minstab">Minimum stability score (constraint)</label><input id="minstab" type="number" step="any" min="0" max="100" value="85"><div class="hint">Setups below this are infeasible and are never recommended.</div></div></div>
       <label><input type="checkbox" id="tyre"> also minimise tyre degradation (multi-objective; adds a Pareto view)</label></div>
+    <div class="panel" id="sd-objective" hidden><h2>5 &middot; Objective</h2><div class="field"><label>Objective</label><input value="Minimise lap time" disabled></div>
+      <p class="hint">Speed Dreams runs report lap time and top speed only; there is no stability score or tyre-degradation measurement, so no constraint is applied.</p></div>
   </div><div>
-    <div class="panel"><h2>4 &middot; Design</h2><div class="field"><label for="method">Method</label><select id="method">${META.methods.map((m) => `<option value="${m.id}">${esc(m.id.replaceAll('_', ' '))}</option>`).join('')}</select><div class="hint" id="mdesc"></div></div>
+    <div class="panel"><h2>6 &middot; Design</h2><div class="field"><label for="method">Method</label><select id="method">${META.methods.map((m) => `<option value="${m.id}">${esc(m.id.replaceAll('_', ' '))}</option>`).join('')}</select><div class="hint" id="mdesc"></div></div>
       <div class="grid g2"><div class="field"><label for="reps">Replicates</label><input id="reps" type="number" min="1" max="10" value="2"></div><div class="field"><label for="cp">Centre points</label><input id="cp" type="number" min="0" max="10" value="2"></div>
-      <div class="field"><label for="nruns">Runs (random design only)</label><input id="nruns" type="number" min="3" max="200" value="16"></div><div class="field"><label for="budget">Run budget</label><input id="budget" type="number" min="4" max="200" value="40"></div>
-      <div class="field"><label for="seed">Random seed</label><input id="seed" type="number" min="0" value="1"></div></div><p class="hint" id="duse"></p></div>
-    <div class="panel"><h2>5 &middot; Simulator</h2><div class="grid g2"><div class="field"><label for="lat">Seconds per run</label><input id="lat" type="number" step="any" min="0" max="5" value="0.4"></div>
-      <div class="field"><label for="laps">Laps per stint</label><input id="laps" type="number" min="3" max="20" value="5"></div><div class="field"><label for="retries">Retries on failure</label><input id="retries" type="number" min="0" max="5" value="1"></div>
+      <div class="field"><label for="nruns">Runs (random design only)</label><input id="nruns" type="number" min="3" max="200" value="16"></div><div class="field"><label for="budget">Run budget</label><input id="budget" type="number" min="1" value="40"></div>
+      <div class="field"><label for="seed">Random seed</label><input id="seed" type="number" min="0" value="1"></div></div><p class="hint" id="duse"></p><p class="hint" id="sd-estimate" hidden></p></div>
+    <div class="panel" id="syn-sim"><h2>7 &middot; Simulator</h2><div class="grid g2"><div class="field"><label for="lat">Seconds per run</label><input id="lat" type="number" step="any" min="0" max="5" value="0.4"></div>
+      <div class="field"><label for="stint">Laps per stint</label><input id="stint" type="number" min="3" max="20" value="5"></div><div class="field"><label for="retries">Retries on failure</label><input id="retries" type="number" min="0" max="5" value="1"></div>
       <div class="field"><label for="fault">Demo fault rate (0-1)</label><input id="fault" type="number" step="any" min="0" max="1" value="0"></div></div><p class="hint">Fault injection makes the first attempt of some runs fail, to demonstrate retries and failure handling.</p></div>
+    <div class="panel" id="sd-sim" hidden><h2>7 &middot; Execution</h2><div class="field"><label for="retries2">Retries on failure</label><input id="retries2" type="number" min="0" max="5" value="1"></div>
+      <p class="hint">Each run launches one Speed Dreams session; runs execute at most 2 at a time. The per-run and total time limits come from the measured session duration.</p></div>
     <button class="btn primary" type="submit" style="width:100%;padding:12px">Generate design</button></div></form>`;
   const md = () => { $('#mdesc').textContent = META.methods.find((m) => m.id === $('#method').value).description; };
   const applyControls = () => {
@@ -141,13 +198,81 @@ async function viewNew() {
     $('#duse').textContent = `This method uses: ${uses.map((k) => names[k]).join(', ') || 'no extra settings'}. Greyed-out settings are not used and are ignored.${$('#method').value === 'random' ? ' A random design has no replicated runs and no centre points, so pure error cannot be estimated from it.' : ''}`;
   };
   $('#method').addEventListener('change', () => { md(); applyControls(); }); md(); applyControls();
+
+  /* ---- simulation source switching ---- */
+  const modeHint = $('#mode-hint'), statusLine = $('#sd-status');
+  const carCache = {};
+  const paintEstimate = async () => {
+    const el = $('#sd-estimate'); if (!el || $('#mode').value !== 'speed_dreams') { if (el) el.hidden = true; return; }
+    const laps = Math.max(1, Math.min(100, parseInt($('#slaps').value, 10) || 1));
+    const budget = Math.max(1, parseInt($('#budget').value, 10) || 1);
+    try {
+      const est = await api('GET', `/api/meta/run-estimate?laps=${laps}&run_budget=${budget}`);
+      $('#budget').max = est.run_budget_max;
+      el.hidden = false;
+      el.textContent = `Speed Dreams: at most ${est.run_budget_max} runs fit the ${Math.round(est.max_experiment_seconds / 60)}-minute experiment limit (${est.per_run_seconds} s per run of ${laps} lap(s)); this design estimates ${est.estimated_minutes} minute(s) of run time.`;
+      if (budget > est.run_budget_max) $('#budget').setCustomValidity(`run budget above the maximum of ${est.run_budget_max}`);
+      else $('#budget').setCustomValidity('');
+    } catch (_) { el.hidden = true; }
+  };
+  const paintCarFactors = async () => {
+    const car = $('#car').value, info = $('#sd-carinfo'), tbl = $('#sd-mapped tbody'), wrap = $('#sd-extra-wrap');
+    if (!car) { info.textContent = 'Select a car to list its adjustable parameters.'; tbl.parentElement.hidden = true; wrap.hidden = true; return; }
+    info.textContent = 'Loading car parameters…';
+    try {
+      const cf = carCache[car] || (carCache[car] = await api('GET', `/api/meta/car-factors?car=${encodeURIComponent(car)}`));
+      const mapped = Object.entries(cf.mapped || {});
+      info.textContent = mapped.length ? '' : 'This car has fewer than two adjustable parameters; choose another car.';
+      tbl.parentElement.hidden = !mapped.length;
+      tbl.innerHTML = mapped.map(([k, v]) => `<tr><td>${esc(v.label)}<div class="dim mono">${esc(k)}</div></td><td class="mono dim">${esc(v.parameter)}</td>
+        <td class="num">${fmt(v.low, 3)}</td><td class="num">${fmt(v.high, 3)}</td><td class="mono">${esc(sdUnit(v.unit))}</td></tr>`).join('');
+      const disc = Object.entries(cf.discovered || {});
+      wrap.hidden = !disc.length;
+      $('#sd-extra').innerHTML = disc.map(([k, v]) => `<label class="check"><input type="checkbox" data-extra="${esc(k)}"> ${esc(v.label)} <span class="dim mono">${esc(k)} · ${fmt(v.low, 3)}–${fmt(v.high, 3)} ${esc(sdUnit(v.unit))}</span></label>`).join('');
+    } catch (e) { info.textContent = `Could not read the car's setup file: ${e.message}`; tbl.parentElement.hidden = true; wrap.hidden = true; }
+  };
+  const applyMode = () => {
+    const sd = $('#mode').value === 'speed_dreams';
+    $('#sd-session').hidden = !sd; $('#sd-factors').hidden = !sd; $('#sd-objective').hidden = !sd;
+    $('#syn-factors').hidden = sd; $('#syn-objective').hidden = sd; $('#syn-sim').hidden = sd; $('#sd-sim').hidden = !sd;
+    $('#sd-estimate').hidden = !sd;
+    modeHint.textContent = sd ? '' : 'The synthetic model is an invented response surface for fast screening; it is not a racing simulator.';
+    if (sd) { paintCarFactors(); paintEstimate(); } else { const el = $('#sd-estimate'); el.hidden = true; }
+    // show why speed_dreams is unavailable, with the install pointer (re-applied on every mode switch)
+    if (!sd || (sdMode && !sdMode.available)) statusLine.innerHTML = '';
+    else statusLine.textContent = '';
+    if (sdMode && !sdMode.available && $('#mode').value !== 'speed_dreams') {
+      const reason = (sdMode.reason || 'unavailable').slice(0, 200);
+      statusLine.innerHTML = `<span class="badc">Speed Dreams is unavailable: ${esc(reason)}.</span> See <span class="mono">${esc(sim.install_instructions || 'f1-setup-lab/README.md')}</span> for installation.`;
+    }
+  };
+  $('#mode').addEventListener('change', applyMode);
+  $('#car').addEventListener('change', paintCarFactors);
+  ['slaps', 'budget'].forEach((id) => $(`#${id}`).addEventListener('input', paintEstimate));
+  $('#mode').value = modes.some((m) => m.id === defaultMode && m.available) ? defaultMode : 'synthetic';
+  applyMode();
   $('#f').addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    const sd = $('#mode').value === 'speed_dreams';
     const factors = {};
-    Object.keys(META.factors).forEach((k) => { factors[k] = { enabled: $(`[data-en="${k}"]`).checked, low: parseFloat($(`[data-lo="${k}"]`).value), high: parseFloat($(`[data-hi="${k}"]`).value) }; });
-    const body = { name: $('#name').value, hypothesis: $('#hyp').value, factors, min_stability: parseFloat($('#minstab').value), also_minimise_tyre_wear: $('#tyre').checked,
+    if (!sd) Object.keys(META.factors).forEach((k) => { factors[k] = { enabled: $(`[data-en="${k}"]`).checked, low: parseFloat($(`[data-lo="${k}"]`).value), high: parseFloat($(`[data-hi="${k}"]`).value) }; });
+    else Object.keys(META.default_factors).forEach((k) => { factors[k] = META.default_factors[k]; });  // ignored by the backend for speed_dreams
+    const body = { name: $('#name').value, hypothesis: $('#hyp').value, mode: $('#mode').value, factors,
       design: { method: $('#method').value, replicates: +$('#reps').value, center_points: +$('#cp').value, n_runs: +$('#nruns').value, run_budget: +$('#budget').value, seed: +$('#seed').value },
-      simulator: { latency_seconds: parseFloat($('#lat').value), stint_laps: +$('#laps').value, max_retries: +$('#retries').value, fault_rate: parseFloat($('#fault').value) } };
+      simulator: { latency_seconds: parseFloat($('#lat')?.value ?? 0.4), stint_laps: +$('#stint')?.value ?? 5, max_retries: +(sd ? $('#retries2').value : $('#retries').value), fault_rate: parseFloat($('#fault')?.value ?? 0) } };
+    if (sd) {
+      body.car = $('#car').value; body.track = $('#track').value; body.ai_driver = $('#aidriver').value;
+      body.session_type = $('#stype').value; body.laps = +$('#slaps').value;
+      body.extra_parameters = [...document.querySelectorAll('[data-extra]:checked')].map((c) => c.dataset.extra);
+      const sessionKey = { car: 'car', track: 'track', aidriver: 'ai_driver', stype: 'session_type' };
+      const missing = [['car', 'a car'], ['track', 'a track'], ['aidriver', 'an AI driver'], ['stype', 'a session type']]
+        .filter(([id]) => !body[sessionKey[id]]);
+      if (missing.length) { $('#err').innerHTML = errorsBox(new ApiError(422, missing.map(([id, what]) => ({ field: id, message: `select ${what} from the Speed Dreams installation` })))); window.scrollTo(0, 0); return; }
+      const emptyLists = [['cars', 'cars'], ['tracks', 'tracks'], ['ai_drivers', 'AI drivers'], ['session_types', 'session types']].filter(([k]) => !(META.session_options?.[k] || []).length);
+      if (emptyLists.length) { $('#err').innerHTML = errorsBox(new ApiError(422, [{ field: 'session', message: `the Speed Dreams installation lists no ${emptyLists.map(([, l]) => l).join(', ')}; check the installation` }])); window.scrollTo(0, 0); return; }
+    } else {
+      body.min_stability = parseFloat($('#minstab').value); body.also_minimise_tyre_wear = $('#tyre').checked;
+    }
     try { const d = await api('POST', '/api/experiments', body); toast('Design generated', true); location.hash = `#/e/${d.id}/design`; }
     catch (e) { $('#err').innerHTML = errorsBox(e); window.scrollTo(0, 0); }
   });
@@ -171,25 +296,33 @@ async function viewDesign(id) {
     <div class="grid g21"><div class="panel"><h2>Generated setups (run order is randomised)</h2><div style="overflow:auto;max-height:520px"><table><thead><tr><th>#</th>${names.map((n) => `<th>${esc(flabel(d, n))}</th>`).join('')}<th>Replicate</th><th>Point</th></tr></thead><tbody>
       ${d.runs.map((r) => `<tr><td class="mono">${r.order + 1}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)} ${codedChip(r.coded[n])}</td>`).join('')}<td class="mono">${r.replicate + 1}</td><td class="dim">${esc(r.point_kind || (r.iteration ? 'optimiser ' + r.iteration : 'design'))}</td></tr>`).join('')}</tbody></table></div></div>
     <div><div class="panel"><h2>Design details</h2><table><tbody><tr><td class="dim">Randomisation</td><td>${esc(g.randomization || '')}</td></tr><tr><td class="dim">Control setup</td><td class="mono">${names.map((n) => esc(n) + '=' + fmt(g.control[n], 2)).join('<br>')}</td></tr>
-      <tr><td class="dim">Constraint</td><td>stability &ge; ${esc(d.min_stability)}</td></tr><tr><td class="dim">Budget</td><td>${d.run_budget} runs</td></tr></tbody></table>
+      <tr><td class="dim">Constraint</td><td>${d.min_stability != null ? `stability &ge; ${esc(d.min_stability)}` : 'none (simulator runs report lap time and top speed only)'}</td></tr><tr><td class="dim">Budget</td><td>${d.run_budget} runs</td></tr></tbody></table>
       <p class="hint">Coded levels: <span class="coded m1">-1</span> low end of range, <span class="coded p1">+1</span> high end, <span class="coded z">0</span> centre.</p></div>
       ${alias ? `<div class="panel"><h2>Alias structure</h2><table><tbody>${alias}</tbody></table></div>` : ''}</div></div>
-    <div class="row"><button class="btn primary" id="go" ${d.counts.queued ? '' : 'disabled'}>Run ${d.counts.queued} queued setups</button><span class="dim">Runs execute on the synthetic simulator, 4 at a time.</span></div>`;
+    <div class="row"><button class="btn primary" id="go" ${d.counts.queued ? '' : 'disabled'}>Run ${d.counts.queued} queued setups</button><span class="dim">${d.mode === 'speed_dreams' ? 'Runs execute as real Speed Dreams sessions.' : 'Runs execute on the synthetic simulator, 4 at a time.'}</span></div>`;
   $('#go').addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/execute`); location.hash = `#/e/${id}/runs`; } catch (e) { toast(e.message); } });
 }
 
 /* ------------------------------------------------------------- run monitor */
+/* The second reported measurement depends on the simulation source: synthetic runs report a stability score,
+   Speed Dreams runs report top speed (their result files contain no stability measurement). */
+const secondMetric = (d) => (d.mode === 'speed_dreams' ? 'top_speed' : 'stability');
+const secondLabel = (d) => (d.mode === 'speed_dreams' ? 'top speed (km/h)' : 'stability score');
+const secondShort = (d) => (d.mode === 'speed_dreams' ? 'Top speed' : 'Stability');
 function runCharts(d) {
+  const sm = secondMetric(d);
   const done = d.runs.filter((r) => r.status === 'completed' && r.outcomes.lap_time !== undefined).sort((a, b) => a.order - b.order);
   let best = Infinity; const step = [];
   done.forEach((r) => { if (r.feasible && r.outcomes.lap_time < best) best = r.outcomes.lap_time; if (best < Infinity) step.push({ x: r.order + 1, y: best }); });
   const bestId = d.best?.run_id;
-  const pts = done.map((r) => ({ x: r.order + 1, y: r.outcomes.lap_time, cls: r.run_id === bestId ? 'pt-best' : r.feasible ? 'pt-ok' : 'pt-bad', r: r.run_id === bestId ? 7 : 4.5, title: `Run ${r.order + 1}: ${fmt(r.outcomes.lap_time, 3)} s, stability ${fmt(r.outcomes['stability'], 1)}${r.feasible ? '' : ' (INFEASIBLE)'}` }));
-  const sc = done.filter((r) => r.outcomes['stability'] !== undefined).map((r) => ({ x: r.outcomes.lap_time, y: r.outcomes['stability'], cls: r.run_id === bestId ? 'pt-best' : r.feasible ? 'pt-ok' : 'pt-bad', r: r.run_id === bestId ? 7 : 4.5, title: `Run ${r.order + 1}` }));
+  const extra = (r) => (r.outcomes[sm] !== undefined ? `, ${secondShort(d).toLowerCase()} ${fmt(r.outcomes[sm], 1)}` : '');
+  const pts = done.map((r) => ({ x: r.order + 1, y: r.outcomes.lap_time, cls: r.run_id === bestId ? 'pt-best' : r.feasible ? 'pt-ok' : 'pt-bad', r: r.run_id === bestId ? 7 : 4.5, title: `Run ${r.order + 1}: ${fmt(r.outcomes.lap_time, 3)} s${extra(r)}${r.feasible ? '' : ' (INFEASIBLE)'}` }));
+  const sc = done.filter((r) => r.outcomes[sm] !== undefined).map((r) => ({ x: r.outcomes.lap_time, y: r.outcomes[sm], cls: r.run_id === bestId ? 'pt-best' : r.feasible ? 'pt-ok' : 'pt-bad', r: r.run_id === bestId ? 7 : 4.5, title: `Run ${r.order + 1}` }));
+  const hasConstraint = d.min_stability != null;
   return `<div class="grid g2"><div class="panel"><h2>Lap time by run</h2>${Charts.scatter({ points: pts, step, xLabel: 'run', yLabel: 'mean lap (s)', label: 'lap time by run' })}
-    <div class="legend"><span><i style="background:var(--green)"></i>feasible</span><span><i style="background:var(--bad)"></i>violates stability</span><span><i style="background:var(--amber)"></i>best feasible</span><span>line = best feasible so far</span></div></div>
-    <div class="panel"><h2>Stability vs lap time</h2>${Charts.scatter({ points: sc, lines: d.min_stability != null ? [{ h: d.min_stability, label: `min ${d.min_stability}` }] : [], shade: d.min_stability != null ? { y0: 0, y1: d.min_stability } : null, ymin: sc.length ? Math.min(...sc.map((p) => p.y), d.min_stability - 3) : undefined, xLabel: 'mean lap (s)', yLabel: 'stability score', label: 'stability vs lap time' })}
-    <div class="legend"><span>shaded area = infeasible region</span></div></div></div>`;
+    <div class="legend"><span><i style="background:var(--green)"></i>feasible</span>${d.mode === 'speed_dreams' ? '' : '<span><i style="background:var(--bad)"></i>violates stability</span>'}<span><i style="background:var(--amber)"></i>best feasible</span><span>line = best feasible so far</span></div></div>
+    <div class="panel"><h2>${esc(secondLabel(d))} vs lap time</h2>${Charts.scatter({ points: sc, lines: hasConstraint ? [{ h: d.min_stability, label: `min ${d.min_stability}` }] : [], shade: hasConstraint ? { y0: 0, y1: d.min_stability } : null, ymin: sc.length && d.mode !== 'speed_dreams' ? Math.min(...sc.map((p) => p.y), d.min_stability - 3) : undefined, xLabel: 'mean lap (s)', yLabel: secondShort(d).toLowerCase(), label: `${sm} vs lap time` })}
+    <div class="legend"><span>${d.mode === 'speed_dreams' ? 'Speed Dreams reports top speed, not a stability score' : 'shaded area = infeasible region'}</span></div></div></div>`;
 }
 async function viewRuns(id) {
   view().innerHTML = '<div id="runs-root"></div>';
@@ -203,12 +336,12 @@ async function viewRuns(id) {
       <div class="kpi ${c.failed ? 'bad' : ''}"><b>${c.failed}</b><span>failed</span></div><div class="kpi good"><b>${d.best ? fmt(d.best.lap_time, 3) : '&mdash;'}</b><span>best feasible lap (s)</span></div></div>
       <div class="row" style="margin-bottom:12px"><button class="btn primary" id="run" ${c.queued && !c.running ? '' : 'disabled'}>Run queued</button><button class="btn" id="cancel" ${c.queued || c.running ? '' : 'disabled'}>Cancel</button>
       <button class="btn" id="retry" ${c.failed ? '' : 'disabled'}>Retry ${c.failed} failed</button><span class="spacer"></span><a class="btn" href="/api/experiments/${esc(id)}/export/runs.csv">Export runs CSV</a></div>
-      ${runCharts(d)}<div class="panel"><h2>Runs</h2><div style="overflow:auto;max-height:560px"><table><thead><tr><th>#</th><th>Status</th>${names.map((n) => `<th class="num">${esc(flabel(d, n))}</th>`).join('')}<th class="num">Lap (s)</th><th class="num">Stability</th><th>Feasible</th><th class="num">Tries</th><th>Source</th><th></th></tr></thead><tbody>
+      ${runCharts(d)}<div class="panel"><h2>Runs</h2><div style="overflow:auto;max-height:560px"><table><thead><tr><th>#</th><th>Status</th>${names.map((n) => `<th class="num">${esc(flabel(d, n))}</th>`).join('')}<th class="num">Lap (s)</th><th class="num">${esc(secondShort(d))}</th><th>Feasible</th><th class="num">Tries</th><th>Source</th><th></th></tr></thead><tbody>
       ${d.runs.map((r) => `<tr><td class="mono">${r.order + 1}</td><td>${statusChip(r.status)}${r.status === 'running' ? ' <i class="led run"></i>' : ''}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)}</td>`).join('')}
-      <td class="num">${r.outcomes.lap_time !== undefined ? fmt(r.outcomes.lap_time, 3) : ''}</td><td class="num">${r.outcomes['stability'] !== undefined ? fmt(r.outcomes['stability'], 1) : ''}</td>
+      <td class="num">${r.outcomes.lap_time !== undefined ? fmt(r.outcomes.lap_time, 3) : ''}</td><td class="num">${r.outcomes[secondMetric(d)] !== undefined ? fmt(r.outcomes[secondMetric(d)], 1) : ''}</td>
       <td>${r.feasible === true ? '<span class="good">yes</span>' : r.feasible === false ? '<span class="badc">NO</span>' : ''}</td><td class="num">${r.attempts}</td>
-      <td>${r.status === 'completed' ? '<span class="chip synthetic">synthetic</span>' : ''}${r.iteration ? ` <span class="chip model">opt ${r.iteration}</span>` : ''}</td>
-      <td>${r.error ? `<span class="badc" title="${esc(r.error)}">${esc(r.error.slice(0, 60))}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+      <td>${r.status === 'completed' ? `<span class="chip ${d.mode === 'speed_dreams' ? 'speed_dreams' : 'synthetic'}">${esc((r.source_label || '').toLowerCase())}</span>` : ''}${r.iteration ? ` <span class="chip model">opt ${r.iteration}</span>` : ''}</td>
+      <td>${r.error ? `<span class="badc" title="${esc(r.error)}">${esc(r.error.slice(0, 60))}</span>` : ''}${r.diagnostics_url ? ` <a class="dim" href="${esc(r.diagnostics_url)}" target="_blank" title="run diagnostics">diag</a>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
     $('#run')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/execute`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
     $('#cancel')?.addEventListener('click', async () => { await api('POST', `/api/experiments/${id}/cancel`); draw(); });
     $('#retry')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/retry`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
@@ -271,12 +404,13 @@ async function viewAnalysis(id) {
       $('#busy').textContent = '';
       const fx = a.effects, names = d.factors.map((f) => f.name);
       const eff = fx.effects.map((e) => ({ label: label(e.term), value: e.low_to_high, lo: e.ci_95?.[0], hi: e.ci_95?.[1], sig: e.significant, p: e.p_value }));
-      const sc = Object.values(a.runs).filter((r) => r.status === 'completed' && r.outcomes['stability'] !== undefined).map((r) => ({ x: r.outcomes.lap_time, y: r.outcomes['stability'], cls: r.run_id === a.best_run_id ? 'pt-best' : r.feasible ? 'pt-ok' : 'pt-bad', r: r.run_id === a.best_run_id ? 7 : 4.5, title: `Run ${r.order + 1}` }));
+      const sm = secondMetric(d);
+      const sc = Object.values(a.runs).filter((r) => r.status === 'completed' && r.outcomes[sm] !== undefined).map((r) => ({ x: r.outcomes.lap_time, y: r.outcomes[sm], cls: r.run_id === a.best_run_id ? 'pt-best' : r.feasible ? 'pt-ok' : 'pt-bad', r: r.run_id === a.best_run_id ? 7 : 4.5, title: `Run ${r.order + 1}` }));
       const pair = names.length >= 2 ? [names[0], names[1]] : null;
       $('#res').innerHTML = recoCard(a.recommendation) + `<div class="grid g2"><div class="panel"><h2>Factor effects on lap time (low &rarr; high of tested range)</h2>${Charts.bars({ items: eff, goodNegative: true, xLabel: 'seconds (negative = faster); whiskers = 95% CI; * significant' })}
       <p class="hint">R&sup2; ${fmt(fx.r_squared, 3)} &middot; adj. ${fmt(fx.adjusted_r_squared, 3)} &middot; residual df ${fx.residual_df ?? 'n/a'}. Bars show the <em>linear</em> effect of moving a factor from the low to the high end (regression on coded factors, each continuous factor as a number, not as categories).${fx.quadratic && fx.quadratic.length ? ' Squared terms (curvature) are listed under the model summary.' : ' This model has no squared terms, so curvature is not modelled.'}</p>${modelSummary(fx)}</div>
-      <div class="panel"><h2>Feasibility: stability vs lap time</h2>${Charts.scatter({ points: sc, lines: d.min_stability != null ? [{ h: d.min_stability, label: `min ${d.min_stability}` }] : [], shade: d.min_stability != null ? { y0: 0, y1: d.min_stability } : null, ymin: sc.length ? Math.min(...sc.map((p) => p.y), d.min_stability - 3) : undefined, xLabel: 'mean lap (s)', yLabel: 'stability' })}
-      <div class="legend"><span>${a.feasible_run_ids.length} feasible &middot; ${a.infeasible.length} infeasible</span><span>Pareto-optimal runs: ${a.pareto_run_ids.length}</span></div></div></div>
+      <div class="panel"><h2>Feasibility: ${esc(secondShort(d))} vs lap time</h2>${Charts.scatter({ points: sc, lines: d.min_stability != null ? [{ h: d.min_stability, label: `min ${d.min_stability}` }] : [], shade: d.min_stability != null ? { y0: 0, y1: d.min_stability } : null, ymin: sc.length && d.mode !== 'speed_dreams' ? Math.min(...sc.map((p) => p.y), d.min_stability - 3) : undefined, xLabel: 'mean lap (s)', yLabel: secondShort(d).toLowerCase() })}
+      <div class="legend"><span>${a.feasible_run_ids.length} feasible &middot; ${a.infeasible.length} infeasible</span><span>Pareto-optimal runs: ${a.pareto_run_ids.length}</span>${d.mode === 'speed_dreams' ? '<span>Speed Dreams reports no stability score; all runs are feasible</span>' : ''}</div></div></div>
       <div class="grid g2"><div class="panel"><h2>ANOVA (Type II) &mdash; lap time</h2>${fx.anova && fx.anova.rows.length ? `<table><thead><tr><th>Term</th><th class="num">SS</th><th class="num">df</th><th class="num">F</th><th class="num">p</th></tr></thead><tbody>${fx.anova.rows.map((r) => `<tr><td>${esc(label(r.term))}</td><td class="num">${fmt(r.sum_squares, 4)}</td><td class="num">${r.df}</td><td class="num">${r.f_statistic == null ? '' : fmt(r.f_statistic, 2)}</td><td class="num ${r.p_value != null && r.p_value < a.alpha ? 'good' : ''}">${r.p_value == null ? '' : pfmt(r.p_value)}</td></tr>`).join('')}</tbody></table>${warnBlock(fx.anova.warnings || [])}` : `<div class="note">ANOVA not available: ${esc(((fx.anova && fx.anova.warnings) || []).find((w) => /saturated/.test(w)) || 'the model could not be fitted with the runs available.')}</div>`}</div>
       <div class="panel"><h2>Interactions</h2>${fx.interactions.length ? `<table><thead><tr><th>Term</th><th class="num">Coef.</th><th class="num">p</th></tr></thead><tbody>${fx.interactions.map((i) => `<tr><td>${esc(i.term.split(':').map(label).join(' × '))}</td><td class="num">${fmt(i.coefficient, 3)}</td><td class="num ${i.significant ? 'good' : ''}">${pfmt(i.p_value)}</td></tr>`).join('')}</tbody></table>` : '<div class="dim">No interaction terms estimable.</div>'}
       ${pair ? `<h3>Interaction plot: ${esc(label(pair[0]))} &times; ${esc(label(pair[1]))}</h3>${interactionPlot(a, pair[0], pair[1])}` : ''}</div></div>
@@ -311,7 +445,7 @@ async function viewOptimise(id) {
       <div class="row"><button class="btn" id="oprev" ${d.counts.completed && remaining > 0 ? '' : 'disabled'}>Preview</button><button class="btn primary" id="oapply" ${d.counts.completed && remaining > 0 && !busy ? '' : 'disabled'}>Run recommended</button></div>
       ${busy ? '<div class="note info">Runs in progress&hellip;</div>' : ''}${remaining <= 0 ? '<div class="note">Run budget exhausted.</div>' : ''}</div></div>
     <div id="prev">${preview ? previewTable(preview, names) : ''}</div>
-    ${mine.length ? `<div class="panel"><h2>Optimiser runs</h2><table><thead><tr><th>Iter</th><th>#</th>${names.map((n) => `<th class="num">${esc(label(n))}</th>`).join('')}<th class="num">Lap</th><th class="num">Stability</th><th>Feasible</th><th>Status</th></tr></thead><tbody>${mine.map((r) => `<tr><td>${r.iteration}</td><td class="mono">${r.order + 1}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)}</td>`).join('')}<td class="num">${r.outcomes.lap_time !== undefined ? fmt(r.outcomes.lap_time, 3) : ''}</td><td class="num">${r.outcomes.stability !== undefined ? fmt(r.outcomes.stability, 1) : ''}</td><td>${r.feasible === true ? '<span class="good">yes</span>' : r.feasible === false ? '<span class="badc">NO</span>' : ''}</td><td>${statusChip(r.status)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${mine.length ? `<div class="panel"><h2>Optimiser runs</h2><table><thead><tr><th>Iter</th><th>#</th>${names.map((n) => `<th class="num">${esc(label(n))}</th>`).join('')}<th class="num">Lap</th><th class="num">${esc(secondShort(d))}</th><th>Feasible</th><th>Status</th></tr></thead><tbody>${mine.map((r) => `<tr><td>${r.iteration}</td><td class="mono">${r.order + 1}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)}</td>`).join('')}<td class="num">${r.outcomes.lap_time !== undefined ? fmt(r.outcomes.lap_time, 3) : ''}</td><td class="num">${r.outcomes[secondMetric(d)] !== undefined ? fmt(r.outcomes[secondMetric(d)], 1) : ''}</td><td>${r.feasible === true ? '<span class="good">yes</span>' : r.feasible === false ? '<span class="badc">NO</span>' : ''}</td><td>${statusChip(r.status)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     <div class="panel"><h2>What the labels mean</h2><p class="hint"><span class="chip model">model prediction</span> a Gaussian-process surrogate fitted to your runs predicts lap time &plusmn; uncertainty and an Expected Improvement; valid only under its smoothness assumptions.
       <span class="chip search">search</span> no prediction (grid/random/Optuna). The optimiser never proposes a setup outside your factor ranges, and the best setup always comes from <em>measured</em>, feasible runs. ${hist.length} recommendation(s) generated so far for this experiment (previews included).</p></div>`;
     const md = () => { $('#omd').textContent = META.optimisers.find((o) => o.id === $('#om').value).description; }; $('#om').addEventListener('change', md); md();

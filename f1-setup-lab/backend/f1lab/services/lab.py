@@ -36,14 +36,19 @@ from db.config import resolve_db_url, sqlite_file_path
 from db.models.common import APP_F1
 from db.scoped import ScopedExperimentRepository
 from f1lab.adapters.sim_adapter import F1SimulatorAdapter
-from f1lab.adapters.speed_dreams.factor_mapping import MAPPED_FACTOR_SPECS, FactorMapping, from_sim_unit
+from f1lab.adapters.speed_dreams.factor_mapping import (
+    DISCOVERED_PARAMETER_SPECS,
+    MAPPED_FACTOR_SPECS,
+    FactorMapping,
+    from_sim_unit,
+)
 from f1lab.adapters.speed_dreams.result_parser import LAP_TIME_UNIT, TOP_SPEED_UNIT
 from f1lab.adapters.speed_dreams.runner import RealRunner, Runner
 from f1lab.adapters.speed_dreams.status import SimulatorStatus, SimulatorStatusProbe
 from f1lab.adapters.speed_dreams_adapter import DEFAULT_RUN_TIMEOUT_S, SpeedDreamsAdapter
 from f1lab.adapters.vehicle_model import BASELINE, FACTORS, METRIC_UNITS
 from f1lab.api.schemas import ExperimentRequest
-from f1lab.provenance import label_for, notice_for
+from f1lab.provenance import SD_FACTOR_LABELS, label_for, notice_for
 from f1lab.services import narrative, report_html
 
 ADAPTER_PREFIX = "f1-sim/"
@@ -52,6 +57,7 @@ ENV_DATADIR = "SPEED_DREAMS_DATADIR"
 DEFAULT_MAX_EXPERIMENT_SECONDS = 3600  # design decision 4: a setting, set from the Discovery measurement of per-run duration
 SPEED_DREAMS_MODE = "speed_dreams"
 STARTUP_PROBE_SECONDS = 5.0  # Requirement 9.3: the background check delays startup by at most this long
+_SD_APP_UNITS = {s.name: s.app_unit for s in (*MAPPED_FACTOR_SPECS, *DISCOVERED_PARAMETER_SPECS)}
 log = logging.getLogger("f1lab.lab")
 GENERATORS = {4: ["D=ABC"], 3: ["C=AB"]}  # half fractions of the enabled factors (resolution IV and III)
 
@@ -212,6 +218,25 @@ class LabService:
         view = self.simulator_status_view()
         return {k: view[k] for k in ("cars", "tracks", "ai_drivers", "session_types")}
 
+    def car_factors(self, car: str) -> dict[str, Any]:
+        """The Mapped_Factors and Discovered_Parameters of ``car`` with their real ranges, in app units (Requirement 5.4, 5.6).
+
+        Read-only: reads the car's Setup_File under the Speed Dreams data directory; raises ValueError when the
+        installation or the car is unavailable."""
+        fm = FactorMapping(self._resolve_speed_dreams_datadir())
+
+        def entry(ref, name: str) -> dict[str, Any]:
+            lo, hi = (from_sim_unit(v, _SD_APP_UNITS[name], ref.unit) for v in (ref.min, ref.max))
+            return {"low": lo, "high": hi, "unit": _SD_APP_UNITS[name], "sim_unit": ref.unit,
+                    "label": SD_FACTOR_LABELS.get(name, name), "parameter": f"{ref.section}/{ref.attribute}"}  # fmt: skip
+
+        adjustable = lambda name, ref: from_sim_unit(ref.min, _SD_APP_UNITS[name], ref.unit) < from_sim_unit(ref.max, _SD_APP_UNITS[name], ref.unit)
+        return {
+            "car": car,
+            "mapped": {name: entry(ref, name) for name, ref in fm.mapped_factors(car).items() if adjustable(name, ref)},
+            "discovered": {name: entry(ref, name) for name, ref in fm.discovered_parameters(car).items() if adjustable(name, ref)},
+        }  # fmt: skip
+
     def run_diagnostics(self, exp_id: str, run_id: str) -> dict[str, Any]:
         """Failure reason and captured output (last 50 lines of stdout and stderr) of the run's latest attempt directory."""
         res = self._result(exp_id)
@@ -323,14 +348,23 @@ class LabService:
         laps = opts["laps"]
         d = req.design
         validate_run_budget(d.run_budget, laps, self.max_experiment_seconds)
-        mapped = FactorMapping(self._resolve_speed_dreams_datadir()).mapped_factors(opts["car"])
-        app_units = {s.name: s.app_unit for s in MAPPED_FACTOR_SPECS}
+        fm = FactorMapping(self._resolve_speed_dreams_datadir())
+        mapped = fm.mapped_factors(opts["car"])
         factors = []
         for name, ref in mapped.items():
-            lo, hi = (from_sim_unit(v, app_units[name], ref.unit) for v in (ref.min, ref.max))
-            factors.append(Factor(name=name, factor_type="continuous", lower=lo, upper=hi, unit=app_units[name], default=round((lo + hi) / 2, 6)))
+            lo, hi = (from_sim_unit(v, _SD_APP_UNITS[name], ref.unit) for v in (ref.min, ref.max))
+            factors.append(Factor(name=name, factor_type="continuous", lower=lo, upper=hi, unit=_SD_APP_UNITS[name], default=round((lo + hi) / 2, 6)))
         if len(factors) < 2:
             raise ValueError(f"car '{opts['car']}' offers fewer than two adjustable factors ({sorted(mapped)}); choose another car")
+        discovered = fm.discovered_parameters(opts["car"])
+        for name in getattr(req, "extra_parameters", None) or []:
+            ref = discovered.get(name)
+            if ref is None:
+                raise ValueError(f"car '{opts['car']}' has no discovered parameter '{name}' that can be used as a factor")
+            lo, hi = (from_sim_unit(v, _SD_APP_UNITS[name], ref.unit) for v in (ref.min, ref.max))
+            if not lo < hi:
+                raise ValueError(f"car '{opts['car']}': discovered parameter '{name}' is not adjustable (range [{lo}, {hi}])")
+            factors.append(Factor(name=name, factor_type="continuous", lower=lo, upper=hi, unit=_SD_APP_UNITS[name], default=round((lo + hi) / 2, 6)))
         method, options = self._design_options(req, len(factors))
         return ExperimentSpec(
             experiment_id=exp_id, name=req.name, hypothesis=req.hypothesis,
@@ -448,7 +482,8 @@ class LabService:
             "runs_total": len(res.runs), "counts": counts, "min_stability": spec.metadata.get("min_stability"),
             "mode": mode_of(spec),
             "factors": [{"name": f.name, "low": f.lower if f.lower is not None else min(f.values), "high": f.upper if f.upper is not None else max(f.values),
-                         "values": f.values, "unit": f.unit, "label": FACTORS.get(f.name, {}).get("label", f.name)}
+                         "values": f.values, "unit": f.unit,
+                         "label": FACTORS.get(f.name, {}).get("label") or SD_FACTOR_LABELS.get(f.name, f.name)}
                         for f in spec.factors],
             "best": {"run_id": best["run_id"], "lap_time": best["outcomes"]["lap_time"], "stability": best["outcomes"].get("stability"),
                      "configuration": best["configuration"]} if best else None,
@@ -623,22 +658,29 @@ class LabService:
             label = self._provenance(res)
             return self._with_source(ReportEngine.to_csv(res), lambda row: label)
         if kind == "measurements":
-            return ReportEngine.measurements_csv(res)  # already has a per-measurement ``source`` column
+            # The SDK CSV carries a per-measurement ``source`` (the adapter); add the experiment's Provenance_Label.
+            return self._with_column(ReportEngine.measurements_csv(res), "provenance_label", self._provenance(res))
         if kind == "effects":
             label = self._provenance(self._completed(exp_id))
             return self._with_source(ReportEngine.effects_csv(self.svc.analysis_engine.analyse(self._completed(exp_id))), lambda row: label)
         raise NotFound(kind)
 
-    @staticmethod
-    def _with_source(text: str, label_of) -> str:
+    @classmethod
+    def _with_source(cls, text: str, label_of) -> str:
         """Append a ``source`` column (the provenance label of the row) to a CSV produced by the SDK."""
+        return cls._with_column(text, "source", label_of)
+
+    @staticmethod
+    def _with_column(text: str, column: str, label_of) -> str:
+        """Append ``column`` to a CSV produced by the SDK; ``label_of`` maps a row (or None for the header-only case) to the label."""
         rows = list(csv.DictReader(io.StringIO(text)))
         header = list(rows[0].keys()) if rows else next(csv.reader(io.StringIO(text)), [])
         out = io.StringIO()
-        w = csv.DictWriter(out, fieldnames=[*header, "source"], lineterminator="\r\n")
+        w = csv.DictWriter(out, fieldnames=[*header, column], lineterminator="\r\n")
         w.writeheader()
-        for row in rows:
-            w.writerow({**row, "source": label_of(row)})
+        if rows:
+            for row in rows:
+                w.writerow({**row, column: label_of(row) if callable(label_of) else label_of})
         return out.getvalue()
 
     def csv_notice(self, exp_id: str) -> str:

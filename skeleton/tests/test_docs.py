@@ -64,7 +64,7 @@ def test_every_name_imported_from_trialforge_in_docs_exists():
 EXAMPLES = {
     "examples.quickstart": ["status=completed", "kind=model_prediction", "report v2.0"],
     "examples.third_domain_adapter.run_example": ["best feasible setup", "largest marginal effect"],
-    "examples.f1_simulator_adapter.run_example": ["resolution 4", "synthetic=False", "all simulated values are synthetic"],
+    "examples.f1_simulator_adapter.run_example": ["resolution 4", "best feasible lap", "all simulated values are synthetic"],
     "examples.wattwise_meter_adapter.run_example": ["cheapest REJECTED schedule", "reading_kind=imported"],
     "examples.custom_adapter_tutorial": ["waiting_for_measurements", "after collect: completed"],
 }

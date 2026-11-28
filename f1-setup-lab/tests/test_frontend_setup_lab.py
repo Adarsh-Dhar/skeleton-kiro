@@ -248,7 +248,7 @@ def test_experiments_page_lists_api_created_experiments_filters_and_opens_rows(p
     page.wait_for_selector("#xlist tr[data-id]")
     for name, i in ids.items():
         assert page.locator(f"#xlist tr[data-id='{i}']").inner_text().startswith(name)
-    assert [h.text_content() for h in page.locator("#xlist th").all()][:3] == ["Experiment", "Status", "Progress"]
+    assert [h.text_content() for h in page.locator("#xlist th").all()][:4] == ["Experiment", "Source", "Status", "Progress"]
     page.fill("#xq", "bravo")
     assert page.locator("#xlist tr[data-id]").count() == 1
     page.fill("#xq", "zzz-no-match")

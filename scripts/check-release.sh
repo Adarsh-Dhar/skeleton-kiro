@@ -167,7 +167,7 @@ from db import create_db_engine, current_version, latest_version
 e = create_db_engine(sys.argv[1])
 assert current_version(e) == latest_version(), (current_version(e), latest_version())
 tables = set(inspect(e).get_table_names())
-missing = {"experiments", "app_experiment_owner", "f1_import_job", "ww_household", "ww_tariff"} - tables
+missing = {"experiments", "app_experiment_owner", "ww_household", "ww_tariff"} - tables
 assert not missing, f"missing tables: {missing}"
 print("schema", current_version(e))
 EOF
@@ -284,6 +284,12 @@ if chromium_ok; then
 else
     unavailable "browser tests (both apps)" "Chromium for this Playwright version is not installed; rerun with INSTALL_CHROMIUM=1"
 fi
+if [[ -n "${RUN_SPEEDDREAMS_TESTS:-}" ]]; then
+    pytest_run "Speed Dreams real-simulator opt-in tests" f1-setup-lab tests/opt_in
+else
+    skip "Speed Dreams real-simulator opt-in tests" "opt-in: RUN_SPEEDDREAMS_TESTS=1"
+fi
+run "completion audit (removed-feature term search)" "$PY" scripts/completion_audit.py
 if [[ -n "${RUN_START_SMOKE:-}" ]]; then
     start_smoke
 else

@@ -1,9 +1,10 @@
 """F1 SETUP LAB: an application built on the TRIALFORGE SDK.
 
-All F1 knowledge lives here; all experiment machinery comes from ``trialforge``. The app runs setup experiments on an invented vehicle
-model (``f1lab.adapters``). No car or timing data is involved.
+All experiment machinery comes from ``trialforge``; the app adds the two simulation sources: an invented synthetic vehicle model
+(``f1lab.adapters.vehicle_model``) and the Speed Dreams open-source racing simulator (``f1lab.adapters.speed_dreams``). Speed Dreams
+is not Formula 1 and its results describe the simulator's model only.
 
 The application is not affiliated with Formula 1 or any team.
 """
 
-__version__ = "2.1.0"
+__version__ = "3.0.0"

@@ -180,6 +180,20 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
         """Re-run the check (bounded to 5 seconds by the probe) and return the new status."""
         return lab.simulator_status_view(await lab.check_simulator_status())
 
+    @app.get("/api/meta/car-factors")
+    def car_factors(car: str):
+        """The car's Mapped_Factors and Discovered_Parameters with real ranges (read-only; no Speed Dreams file is written)."""
+        return lab.car_factors(car)
+
+    @app.get("/api/meta/run-estimate")
+    def run_estimate(laps: int, run_budget: int):
+        """Speed Dreams run budget limits and the estimated total run time for the new-experiment form."""
+        if not 1 <= laps <= 100:
+            raise ValueError("laps must be from 1 to 100")
+        if run_budget < 1:
+            raise ValueError("run_budget must be at least 1")
+        return lab.run_estimate(laps, run_budget)
+
     # ------------------------------------------------------------ experiments
     @app.get("/api/experiments")
     def list_experiments():

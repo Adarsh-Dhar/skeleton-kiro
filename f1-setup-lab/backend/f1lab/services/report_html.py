@@ -15,7 +15,10 @@ def _table(headers: list[str], rows: list[list]) -> str:
 
 def render(name: str, hypothesis: str, rec: dict, design: dict, runs: list[dict], fx: dict, report: dict, mode: str = "synthetic",
            ) -> str:
-    second, second_head, second_fmt = "stability", "stability", ".1f"
+    # The secondary measurement depends on the simulation source: the synthetic model reports a stability score,
+    # Speed Dreams reports only what its result files contain (lap time and top speed) - never a stability score.
+    second, second_head, second_fmt = ("top_speed", "top speed (km/h)", ".1f") if mode == "speed_dreams" else ("stability", "stability", ".1f")
+    source = "Speed Dreams simulator" if mode == "speed_dreams" else "synthetic vehicle model"
     notices = [notice_for(mode)]
     notice_html = "".join(f'<p class="warn"><strong>{e(n)}</strong></p>' for n in notices)
     setup = rec.get("setup") or {}
@@ -36,6 +39,7 @@ def render(name: str, hypothesis: str, rec: dict, design: dict, runs: list[dict]
 th,td{{border:1px solid #ccc;padding:.25rem .5rem;text-align:left;font-variant-numeric:tabular-nums}}th{{background:#f0f0f0}}
 .best{{background:#e8f6ea;border:1px solid #2e8b3d;padding:.6rem 1rem;border-radius:6px}}</style></head><body>
 <h1>{e(name)}</h1><p><em>F1 SETUP LAB - experiment report (TRIALFORGE report v{e(str(report.get("report_version", "")))})</em></p>
+<p>Simulation source: <strong>{e(source)}</strong>. Measurements are simulator output, not Formula 1 or real-car data.</p>
 {notice_html}
 <h2>Hypothesis</h2><p>{e(hypothesis or "(none stated)")}</p>
 <h2>Recommendation</h2><div class="best"><strong>{e(rec.get("headline", ""))}</strong>{_table(["parameter", "value"], best_rows) if best_rows else ""}

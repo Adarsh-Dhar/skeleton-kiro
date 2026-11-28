@@ -15,7 +15,7 @@ Three example adapters live in [`examples/`](examples/) and are built *only* on 
 
 | Example | Domain | Data |
 |---|---|---|
-| [`f1_simulator_adapter`](examples/f1_simulator_adapter/adapter.py) | F1 SETUP LAB, vehicle setup | **synthetic** vehicle model + telemetry-CSV import |
+| [`f1_simulator_adapter`](examples/f1_simulator_adapter/adapter.py) | F1 SETUP LAB, vehicle setup | **synthetic** vehicle model |
 | [`wattwise_meter_adapter`](examples/wattwise_meter_adapter/adapter.py) | WATTWISE LAB, household electricity | **simulated** smart meter + CSV import, tariff costing |
 | [`third_domain_adapter`](examples/third_domain_adapter/adapter.py) | coffee roasting (unrelated domain) | **synthetic** deterministic roaster |
 
