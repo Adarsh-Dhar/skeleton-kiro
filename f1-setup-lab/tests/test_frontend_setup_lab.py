@@ -152,6 +152,7 @@ def _heading_shown(page, text):
     page.wait_for_function("t => document.querySelector('#view-body h1')?.textContent.trim() === t", arg=text, timeout=5000)
 
 
+@pytest.mark.browser
 def test_each_nav_entry_renders_its_view_within_one_second(page):
     page.goto(page.base + "/#/dashboard")
     _heading_shown(page, "Dashboard")
@@ -170,6 +171,7 @@ def _in_viewport(page, sel):
     return box is not None and box["height"] > 0 and box["y"] >= 0 and box["y"] + box["height"] <= vh
 
 
+@pytest.mark.browser
 @pytest.mark.parametrize(("hash_", "mode", "title"), [
     ("#/dashboard", "synthetic", "Dashboard"), ("#/experiments", "synthetic", "Experiments"), ("#/new", "synthetic", "Create experiment")])
 def test_simulator_notices_are_unchanged_and_in_the_viewport(page, hash_, mode, title):
@@ -181,6 +183,7 @@ def test_simulator_notices_are_unchanged_and_in_the_viewport(page, hash_, mode, 
     assert _in_viewport(page, "#banner")  # the notice stays in the fixed header
 
 
+@pytest.mark.browser
 def test_api_failure_shows_the_backend_message_and_keeps_navigation_usable(page):
     page.goto(page.base + "/#/new")
     _heading_shown(page, "Create experiment")
@@ -199,6 +202,7 @@ def test_api_failure_shows_the_backend_message_and_keeps_navigation_usable(page)
     page.unroute("**/api/experiments")
 
 
+@pytest.mark.browser
 def test_one_chart_of_each_type_renders(page):
     page.goto(page.base + "/#/dashboard")
     _heading_shown(page, "Dashboard")
@@ -219,6 +223,7 @@ def test_one_chart_of_each_type_renders(page):
 # ------------------------------------------------------------------------------------------------ Experiments page
 def _delete_all_experiments_route(page):
     page.route("**/api/experiments", lambda r: r.fulfill(status=200, content_type="application/json", body="[]") if r.request.method == "GET" else r.continue_())
+@pytest.mark.browser
 def test_experiments_page_shows_empty_state_and_create_button_opens_the_form(page):
     _delete_all_experiments_route(page)
     page.goto(page.base + "/#/experiments")
@@ -237,6 +242,7 @@ def test_experiments_page_shows_empty_state_and_create_button_opens_the_form(pag
     page.click("#view a:has-text('Back to experiments')")
     _heading_shown(page, "Experiments")
     assert page.errors == []
+@pytest.mark.browser
 def test_experiments_page_lists_api_created_experiments_filters_and_opens_rows(page):
     import urllib.request
     ids = {}
@@ -261,6 +267,7 @@ def test_experiments_page_lists_api_created_experiments_filters_and_opens_rows(p
     assert page.locator("#nav a.on").count() == 1
     assert page.errors == []
 # ------------------------------------------------------------------------------------------------ navigation and former routes
+@pytest.mark.browser
 @pytest.mark.parametrize("hash_", ["#/hist", "#/hist/abc/laps", "#/sessions", "#/standings", "#/standings/2024", "#/season", "#/telemetry",
                                    "#/setup-link/abc", "#/e/missing/telemetry", "#/nothing-here"])
 def test_former_routes_show_the_dashboard_with_only_dashboard_active(page, hash_):
@@ -269,6 +276,7 @@ def test_former_routes_show_the_dashboard_with_only_dashboard_active(page, hash_
     assert page.locator("#nav a.on").count() == 1
     assert "on" in page.get_attribute("#nav a[data-nav=dashboard]", "class").split()
     assert page.errors == []
+@pytest.mark.browser
 @pytest.mark.parametrize("name,width,height", [("desktop", 1440, 900), ("tablet", 820, 1000), ("mobile", 390, 800)])
 def test_header_is_slim_and_has_no_overflow(stack, name, width, height):
     from playwright.sync_api import sync_playwright

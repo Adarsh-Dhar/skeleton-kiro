@@ -266,23 +266,33 @@ fi
 run "startup scripts: bash syntax" bash -c 'bash -n scripts/start-f1.sh && bash -n scripts/start-wattwise.sh && bash -n scripts/lib/common.sh'
 
 # ---------------------------------------------------------------- tests
+# Browser availability is decided BEFORE any pytest run: the F1 and WATTWISE suites each split backend
+# tests (no browser marker / no browser module) from browser tests (Playwright Chromium), so a missing
+# browser is reported once as UNAVAILABLE and never counted as product failures.
+chromium_ok() { "$PY" -c "from playwright.sync_api import sync_playwright as s
+with s() as p: p.chromium.launch().close()" >/dev/null 2>&1; }
+BROWSER=0
+if ! chromium_ok && [[ -n "${INSTALL_CHROMIUM:-}" ]]; then
+    run "install Playwright Chromium" "$PY" -m playwright install chromium
+fi
+if chromium_ok; then
+    BROWSER=1
+else
+    unavailable "browser tests (both apps)" "Chromium for this Playwright version is not installed; rerun with INSTALL_CHROMIUM=1"
+fi
 pytest_run "SDK tests (trialforge-core)" skeleton/packages/trialforge-core
 pytest_run "SDK workspace tests (skeleton/tests)" skeleton tests
 pytest_run "root tests (db, scoping, start scripts, migration)" . tests
 # Browser tests below write screenshots to F1_TEST_RESULTS_DIR, next to the release results.
 export F1_TEST_RESULTS_DIR="${F1_TEST_RESULTS_DIR:-$ROOT/f1-setup-lab/test-results/release}"
 mkdir -p "$F1_TEST_RESULTS_DIR"
-pytest_run "F1 SETUP LAB backend tests" f1-setup-lab
-pytest_run "WATTWISE LAB backend tests" wattwise-lab --ignore=tests/test_ui_browser.py
-chromium_ok() { "$PY" -c "from playwright.sync_api import sync_playwright as s
-with s() as p: p.chromium.launch().close()" >/dev/null 2>&1; }
-if ! chromium_ok && [[ -n "${INSTALL_CHROMIUM:-}" ]]; then
-    run "install Playwright Chromium" "$PY" -m playwright install chromium
+pytest_run "F1 SETUP LAB backend tests" f1-setup-lab -m "not browser"
+if [[ $BROWSER -eq 1 ]]; then
+    pytest_run "F1 SETUP LAB browser tests (Chromium)" f1-setup-lab -m browser
 fi
-if chromium_ok; then
+pytest_run "WATTWISE LAB backend tests" wattwise-lab --ignore=tests/test_ui_browser.py
+if [[ $BROWSER -eq 1 ]]; then
     pytest_run "WATTWISE LAB browser tests (Chromium)" wattwise-lab tests/test_ui_browser.py
-else
-    unavailable "browser tests (both apps)" "Chromium for this Playwright version is not installed; rerun with INSTALL_CHROMIUM=1"
 fi
 if [[ -n "${RUN_SPEEDDREAMS_TESTS:-}" ]]; then
     pytest_run "Speed Dreams real-simulator opt-in tests" f1-setup-lab tests/opt_in

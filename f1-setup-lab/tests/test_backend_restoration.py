@@ -77,7 +77,7 @@ def test_notices_equal_expected_values_from_the_ast():
     assert env["SYNTHETIC_NOTICE"] == EXPECTED_SYNTHETIC
     assert "SIM_RECORDED_NOTICE" not in env
     env = _literal_assignments(BACKEND / "__init__.py")
-    assert env["__version__"] == "2.1.0"
+    assert env["__version__"] == "3.0.0"
 
 
 def test_notices_exported_at_runtime_equal_expected_values():
@@ -111,7 +111,7 @@ def test_pyproject_declares_exactly_one_trialforge_core_dependency_with_the_rang
 
 def test_pyproject_version_and_description():
     proj = PYPROJECT["project"]
-    assert proj["version"] == "2.1.0"
+    assert proj["version"] == "3.0.0"
     desc = proj["description"]
     assert 1 <= len(desc) < 200
     assert "Setup Engineering" in desc and "Historical" not in desc
@@ -256,7 +256,7 @@ def test_health_has_sdk_fields_and_keeps_existing_fields_and_types(client):
     for key, typ in existing.items():
         assert key in h, key
         assert isinstance(h[key], typ), (key, type(h[key]))
-    assert (h["status"], h["app"], h["version"]) == ("ok", "f1-setup-lab", "2.1.0")
+    assert (h["status"], h["app"], h["version"]) == ("ok", "f1-setup-lab", "3.0.0")
     import trialforge
 
     for key in ("trialforge", "trialforge_path"):

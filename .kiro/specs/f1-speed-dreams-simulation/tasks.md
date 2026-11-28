@@ -296,7 +296,7 @@ Hard rules for every task:
     - Run budget range and rejection message, estimate computation, a complete Speed Dreams experiment through `LocalBackgroundRunner` with the FakeRunner, restart recovery and failed-run continuation
     - _Requirements: 10.1, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8_
 
-- [ ] 14. Frontend: source choice, session options and Simulator_Status
+- [x] 14. Frontend: source choice, session options and Simulator_Status
   - [x] 14.1 Show provenance labels and notices in the fixed header
     - Show `SYNTHETIC` or `SPEED DREAMS SIMULATION` with the matching notice from the selected experiment, fully visible at widths 1024 to 1920 pixels; update within 500 ms on experiment switch and never show the previous label
     - Update the brand subtitle and banner text (none of "race analysis", "OpenF1", "historical data", "telemetry import")
@@ -321,7 +321,7 @@ Hard rules for every task:
 - [ ] 15. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 16. Report, narrative, recommendation and export wording
+- [x] 16. Report, narrative, recommendation and export wording
   - [ ] 16.1 Update the report HTML, narrative and report JSON
     - `report_html.py`, `narrative.py` and `report.json` state the Simulation_Source, that data is not Formula 1 data, not real-car data, and valid for the simulator's model only
     - Remove every remaining telemetry or historical mention from these files
@@ -359,7 +359,7 @@ Hard rules for every task:
     - Do not claim results for machines on which they were not run
     - _Requirements: 11.11_
 
-- [ ] 18. Documentation and metadata
+- [x] 18. Documentation and metadata
   - [ ] 18.1 Update the root `README.md`
     - Describe one workspace, Setup Engineering, with two simulation sources; remove all OpenF1, historical F1, FastF1 and `data/openf1-cache/` text
     - Ensure the code blocks that `tests/test_readme_sdk_guide.py` runs still pass
@@ -386,7 +386,7 @@ Hard rules for every task:
     - README tests for the required topics and for the absence of Removed_Feature text; `test_readme_sdk_guide.py` exits 0; `test_kiro_config.py` passes
     - _Requirements: 17.5, 17.6, 17.7, 17.12_
 
-- [ ] 19. Completion audit and final checks
+- [x] 19. Completion audit and final checks
   - [ ] 19.1 Implement the Completion_Audit
     - Add `scripts/completion_audit.py` and `tests/test_completion_audit.py`; search every text file case-insensitively for the 17 Audit_Terms
     - Declare the 9 excluded paths as one named constant, and the Audit_Allowlist exactly as in Requirement 19.3

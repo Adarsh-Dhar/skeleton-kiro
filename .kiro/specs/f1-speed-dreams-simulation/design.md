@@ -6,7 +6,7 @@ This feature changes F1 SETUP LAB (`f1-setup-lab/`, package `f1lab`, port 8001) 
 
 Two things ship together because they are two sides of one change: the new simulator source only makes sense once the telemetry/historical surface it would otherwise sit next to is gone, and the removal only makes sense once there is a second real Simulation_Source to justify keeping the "setup experiment" workflow at all.
 
-Grounding for this design comes from reading the current code (listed per component below) and from public Speed Dreams documentation, since the tool itself has not yet been installed or run in this environment — that is the job of the Discovery_Phase (Requirement 2), executed as task 1 of the implementation. Everything about Speed Dreams' actual behaviour in this document is explicitly marked **not confirmed** with a citation and a fallback; nothing here claims to have run Speed Dreams.
+Grounding for this design comes from reading the current code (listed per component below) and from the Speed Dreams Discovery_Phase (Requirement 2, tasks 3.1 to 3.3), which installed and ran Speed Dreams v2.4.2 inside a Linux x86_64 container on 2026-11-28 - see [Discovery Findings](#discovery-findings). Everything Speed Dreams does in this document is either measured there or explicitly marked **not confirmed** with a fallback; nothing here claims results on a machine where Speed Dreams was not run.
 
 ### Sources consulted
 
