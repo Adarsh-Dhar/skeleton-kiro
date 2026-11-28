@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, RootModel, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from f1lab.adapters.vehicle_model import FACTORS
 
 METHODS = ("fractional_factorial", "full_factorial", "ofat", "central_composite", "box_behnken", "random")
+
+
+SYNTHETIC_RUN_BUDGET = (4, 200)
+SESSION_OPTIONS = ("car", "track", "ai_driver", "session_type", "laps")
 
 
 class FactorSetting(BaseModel):
@@ -27,7 +31,9 @@ class DesignSettings(BaseModel):
     replicates: int = Field(2, ge=1, le=10)
     center_points: int = Field(2, ge=0, le=10)
     n_runs: int = Field(16, ge=3, le=200, description="Only used by the random design")
-    run_budget: int = Field(40, ge=4, le=200)
+    # Only a sanity bound here: the mode decides the real range (synthetic 4..200 in ExperimentRequest; speed_dreams 1..max_run_budget(laps)
+    # in LabService.validate_run_budget, Requirements 10.6, 10.7).
+    run_budget: int = Field(40, ge=1, le=100_000)
     seed: int = Field(1, ge=0, le=2**31 - 1)
 
 
@@ -39,7 +45,14 @@ class SimulatorSettings(BaseModel):
 
 
 class ExperimentRequest(BaseModel):
-    mode: Literal["synthetic"] = "synthetic"  # the only experiment mode; any other value is rejected
+    # Any other value (including "imported") is rejected; pydantic's message names both accepted values.
+    mode: Literal["speed_dreams", "synthetic"] = "synthetic"
+    # Speed Dreams session options: required for "speed_dreams", forbidden for "synthetic".
+    car: str | None = Field(None, max_length=200)
+    track: str | None = Field(None, max_length=200)
+    ai_driver: str | None = Field(None, max_length=200)
+    session_type: str | None = Field(None, max_length=200)
+    laps: int | None = Field(None, ge=1, le=100)
     experiment_id: str | None = Field(
         None,
         pattern=r"^[a-z0-9][a-z0-9-]{2,40}$",
@@ -61,6 +74,27 @@ class ExperimentRequest(BaseModel):
         return v.strip()
 
     @model_validator(mode="after")
+    def _session_options_ok(self):
+        opts = {k: getattr(self, k) for k in SESSION_OPTIONS}
+        if self.mode == "speed_dreams":
+            blank = [k for k, v in opts.items() if v is not None and isinstance(v, str) and not v.strip()]
+            missing = [k for k, v in opts.items() if v is None] + blank
+            if missing:
+                raise ValueError(f"a speed_dreams experiment needs the session option(s): {', '.join(sorted(missing))}")
+        else:
+            given = [k for k, v in opts.items() if v is not None]
+            if given:
+                raise ValueError(f"session option(s) {', '.join(given)} are only allowed with mode 'speed_dreams'")
+        return self
+
+    @model_validator(mode="after")
+    def _synthetic_run_budget_ok(self):
+        if self.mode == "synthetic" and not SYNTHETIC_RUN_BUDGET[0] <= self.design.run_budget <= SYNTHETIC_RUN_BUDGET[1]:
+            lo, hi = SYNTHETIC_RUN_BUDGET
+            raise ValueError(f"design.run_budget must be from {lo} to {hi} for a synthetic experiment (greater than or equal to {lo} and less than or equal to {hi})")
+        return self
+
+    @model_validator(mode="after")
     def _factors_ok(self):
         unknown = set(self.factors) - set(FACTORS)
         if unknown:
@@ -78,22 +112,6 @@ class ExperimentRequest(BaseModel):
         return self
 
 
-class TelemetryRequest(BaseModel):
-    csv: str = Field(min_length=1)
-    time_unit: Literal["s", "ms"] = "s"
-    filename: str = "telemetry.csv"
-
-
-class SetupLinkRequest(BaseModel):
-    """Selection and Setup_Configuration of a Setup_Link submission (validated by LabService.setup_link, which names every problem)."""
-    driver: str | None = None
-    laps: list[int] | None = None
-    metrics: list[str] | None = None
-    experiment_id: str | None = None
-    new_experiment: dict | None = None
-    factors: dict | None = None
-
-
 class AnalysisRequest(BaseModel):
     alpha: float = Field(0.05, gt=0, lt=0.5)
     bootstrap: bool = False
@@ -102,134 +120,3 @@ class AnalysisRequest(BaseModel):
 class OptimiseRequest(BaseModel):
     count: int = Field(2, ge=1, le=10)
     method: Literal["bayesian", "optuna", "random", "grid"] = "bayesian"
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# CSV Upload (Historical provider "csv_upload"): metadata, Column_Mapping, preview, validate and session-exists schemas.
-# Shape checks only; the rules that need the file (1:1 mapping, columns present, the 11 metadata items) are enforced by
-# integrations/historical/csv_importer.py and reported by the validate endpoint.
-# ---------------------------------------------------------------------------------------------------------------------
-CsvDataType = Literal["lap_summary", "sampled_telemetry"]
-DuplicatePolicy = Literal["drop_exact_duplicates", "reject"]
-OrderPolicy = Literal["sort", "reject"]
-FILE_HASH_PATTERN = r"^[0-9a-fA-F]{64}$"
-
-
-class ColumnMapping(RootModel[dict[str, str]]):
-    """Column_Mapping: ``{standard_field: csv_column}``. Blank names are rejected; 1:1 and existence are checked against the file."""
-
-    @model_validator(mode="after")
-    def _names_not_blank(self):
-        blank = [k for k, v in self.root.items() if not k.strip() or not v.strip()]
-        if blank:
-            raise ValueError("mapping must not contain blank field or column names")
-        return self
-
-
-class CsvUnits(BaseModel):
-    """Units of the file's time, speed and distance columns; omitted means seconds, kph and metres."""
-
-    time: str | None = Field(None, description="s | ms (or seconds | milliseconds)")
-    speed: str | None = Field(None, description="kph | mph | m/s")
-    distance: str | None = Field(None, description="m | km | ft")
-
-    @model_validator(mode="after")
-    def _supported(self):
-        from f1lab.integrations.historical import csv_normalizer as norm
-
-        try:
-            norm.normalize_units({k: v for k, v in self.model_dump().items() if v is not None})
-        except norm.UnsupportedUnitError as exc:
-            raise ValueError(str(exc)) from exc
-        return self
-
-
-class CsvSessionMetadata(BaseModel):
-    """Session_Metadata supplied by the user. An item that is not supplied must be named in ``unavailable``."""
-
-    year: int | None = None
-    event: str | None = Field(None, max_length=400)
-    circuit: str | None = Field(None, max_length=400)
-    session_type: str | None = Field(None, max_length=400)
-    driver: str | None = Field(None, max_length=400)
-    session_date: str | None = Field(None, max_length=40, description="ISO 8601 YYYY-MM-DD")
-    timezone: str | None = Field(None, max_length=80, description="IANA timezone name")
-    original_filename: str | None = Field(None, max_length=1000)
-    time_unit: str | None = None
-    distance_unit: str | None = None
-    unavailable: list[str] = Field(default_factory=list, max_length=20, description="items explicitly marked unavailable")
-
-
-class _CsvFileRef(BaseModel):
-    file_hash: str = Field(pattern=FILE_HASH_PATTERN, description="SHA-256 returned by the preview endpoint")
-
-    @field_validator("file_hash")
-    @classmethod
-    def _lower(cls, v: str) -> str:
-        return v.lower()
-
-
-class CsvImportOptions(_CsvFileRef):
-    """The ``csv`` sub-object of a ``provider: "csv_upload"`` import request."""
-
-    mapping: ColumnMapping | None = Field(None, description="omitted: the suggested mapping is used")
-    units: CsvUnits = Field(default_factory=CsvUnits)
-    metadata: CsvSessionMetadata = Field(default_factory=CsvSessionMetadata)
-    duplicate_policy: DuplicatePolicy = "reject"
-    order_policy: OrderPolicy = "reject"
-    data_type: CsvDataType | None = Field(None, description="required when the file could be either type")
-    replace_existing: bool = Field(False, description="replace a stored session with the same provider, event, session type, driver and year")
-    tz_offset: str | None = Field(None, max_length=10, description="UTC offset for timestamps that carry none, e.g. +02:00")
-
-
-class CsvValidateRequest(_CsvFileRef):
-    """Validate an uploaded file against a mapping, units, policies and metadata without importing it."""
-
-    mapping: ColumnMapping | None = None
-    units: CsvUnits = Field(default_factory=CsvUnits)
-    metadata: CsvSessionMetadata = Field(default_factory=CsvSessionMetadata)
-    duplicate_policy: DuplicatePolicy = "reject"
-    order_policy: OrderPolicy = "reject"
-    data_type: CsvDataType | None = None
-    tz_offset: str | None = Field(None, max_length=10)
-
-
-class CsvPreviewResponse(BaseModel):
-    file_hash: str
-    original_filename: str
-    size_bytes: int
-    columns: list[str]
-    column_count: int
-    row_count: int
-    sample_rows: list[list[str]]
-    suggested_mapping: dict[str, str]
-    detected_type: Literal["lap_summary", "sampled_telemetry", "ambiguous", "unrecognized"]
-    data_type_choices: list[CsvDataType]
-    validation_report: dict
-
-
-class CsvSessionExistsQuery(BaseModel):
-    """Query of ``GET /api/historical/csv/session-exists``: a file hash, a Session_Metadata key, or both."""
-
-    file_hash: str | None = Field(None, pattern=FILE_HASH_PATTERN)
-    provider: Literal["csv_upload"] = "csv_upload"
-    event: str | None = Field(None, min_length=1, max_length=400)
-    session_type: str | None = Field(None, min_length=1, max_length=400)
-    driver: str | None = Field(None, min_length=1, max_length=400)
-    year: int | None = Field(None, ge=1950, le=2100)
-
-    @model_validator(mode="after")
-    def _key_complete(self):
-        key = {"event": self.event, "session_type": self.session_type, "driver": self.driver, "year": self.year}
-        given = [k for k, v in key.items() if v is not None]
-        if given and len(given) < len(key):
-            raise ValueError("a session key needs event, session_type, driver and year; missing: " + ", ".join(k for k in key if k not in given))
-        if self.file_hash is None and not given:
-            raise ValueError("give a file_hash, a session key (event, session_type, driver, year), or both")
-        return self
-
-
-class CsvSessionExistsResponse(BaseModel):
-    exists: bool
-    session_id: str | None = None
-    matched_by: Literal["file_hash", "session_key"] | None = None

@@ -6,8 +6,8 @@ from typing import Any
 
 from trialforge import AnalysisResult, ExperimentResult, RunStatus
 
-from f1lab import notice_for
 from f1lab.adapters.vehicle_model import FACTORS
+from f1lab.provenance import notice_for
 
 LABEL = {k: v["label"] for k, v in FACTORS.items()}
 

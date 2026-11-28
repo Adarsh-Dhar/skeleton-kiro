@@ -1,4 +1,4 @@
-"""Fixtures: one per-test database, a LabService factory and an API client on it. OpenF1 fakes live in openf1_fakes.py."""
+"""Fixtures: one per-test database, a LabService factory and an API client on it."""
 
 from __future__ import annotations
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<params name="sc-cavallo-360">
+  <section name="Front Right Wheel"><attnum name="pressure" unit="PSI" val="55"/></section>
+  <section name="Front Left Wheel"><attnum name="pressure" unit="PSI" val="55"/></section>
+  <section name="Rear Right Wheel"><attnum name="pressure" unit="PSI" val="55"/></section>
+  <section name="Rear Left Wheel"><attnum name="pressure" unit="PSI" val="55"/></section>
+</params>

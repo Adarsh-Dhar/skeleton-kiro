@@ -1,0 +1,24 @@
+# task 3.2 raw RESULT lines (Speed Dreams v2.4.2, sc-cavallo-360, jarama, simplix idx0)
+## 12 repeated 3-lap runs
+RESULT tag=d1 exit=0 wall=2.605 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+RESULT tag=d2 exit=0 wall=2.444 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+RESULT tag=d3 exit=0 wall=2.408 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+RESULT tag=d4 exit=0 wall=2.648 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+RESULT tag=d5 exit=0 wall=2.399 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+RESULT tag=d6 exit=0 wall=2.49 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+RESULT tag=d7 exit=0 wall=2.408 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+RESULT tag=d8 exit=0 wall=2.448 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+RESULT tag=d9 exit=0 wall=2.607 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+RESULT tag=d10 exit=0 wall=2.441 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+RESULT tag=d11 exit=0 wall=2.906 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+RESULT tag=d12 exit=0 wall=2.424 hash=34ebd530 time=108.884 top speed=65.1216 damages=0 time=104.552 top speed=67.0674 damages=0 time=104.538 top speed=67.085 damages=0 
+## durations (1,10,30 laps x3)
+RESULT tag=L1_1 exit=0 wall=4.898 hash=a3fecd31 time=108.832
+RESULT tag=L1_2 exit=0 wall=1.855 hash=a3fecd31 time=108.832
+RESULT tag=L1_3 exit=0 wall=2.424 hash=a3fecd31 time=108.832
+RESULT tag=L10_1 exit=0 wall=5.342 hash=a344932e time=109.11
+RESULT tag=L10_2 exit=0 wall=4.853 hash=a344932e time=109.11
+RESULT tag=L10_3 exit=0 wall=4.724 hash=a344932e time=109.11
+RESULT tag=L30_1 exit=0 wall=10.939 hash=ea298b08 time=109.6
+RESULT tag=L30_2 exit=0 wall=11.013 hash=ea298b08 time=109.6
+RESULT tag=L30_3 exit=0 wall=10.713 hash=ea298b08 time=109.6

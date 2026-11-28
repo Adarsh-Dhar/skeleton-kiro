@@ -9,15 +9,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from f1lab import HISTORICAL_NOTICE, NOTICES, SYNTHETIC_NOTICE
+from f1lab.provenance import NOTICES, SPEED_DREAMS_NOTICE, SYNTHETIC_NOTICE
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
-# route head -> mode the banner must be set to (Setup Engineering views the synthetic notice, historical views only the historical notice)
-EXPECTED_ROUTES = {
-    "dashboard": "'synthetic'", "experiments": "'synthetic'", "new": "'synthetic'", "telemetry": "'synthetic'",
-    "hist": "'historical'", "sessions": "'historical'",
-}
+# route head -> mode the banner must be set to
+EXPECTED_ROUTES = {"dashboard": "'synthetic'", "experiments": "'synthetic'", "new": "'synthetic'"}
 
 
 def check_meta(meta: dict) -> list[str]:
@@ -25,7 +22,7 @@ def check_meta(meta: dict) -> list[str]:
     if meta.get("notice") != SYNTHETIC_NOTICE:
         problems.append("/api/meta notice is not SYNTHETIC_NOTICE")
     notices = meta.get("notices") or {}
-    for mode, text in (("synthetic", SYNTHETIC_NOTICE), ("historical", HISTORICAL_NOTICE)):
+    for mode, text in (("synthetic", SYNTHETIC_NOTICE), ("speed_dreams", SPEED_DREAMS_NOTICE)):
         if notices.get(mode) != text:
             problems.append(f"/api/meta notices[{mode}] missing or changed")
     return problems
@@ -48,10 +45,12 @@ def check_frontend(index_html: str, setup_js: str, app_js: str, css: str) -> lis
     for head, mode in EXPECTED_ROUTES.items():
         if not re.search(rf"head === '{head}'\)[^\n]*?showNotice\({re.escape(mode)}\)", app_js):
             problems.append(f"app.js: route '{head}' does not show the {mode} notice")
-    if not re.search(r"head === 'e' && parts\[1\][\s\S]*?showNotice\('synthetic'\)", app_js):
-        problems.append("app.js: experiment views do not show the synthetic notice")
-    if "setBanner(d.mode)" not in setup_js:
-        problems.append("setup_lab.js: experiment header does not set the banner from the experiment mode")
+    if not re.search(r"head === 'e' && parts\[1\][\s\S]*?clearProvenance\(\)", app_js):
+        problems.append("app.js: experiment views do not clear the previous experiment's label and notice")
+    if "setProvenance(d)" not in setup_js or "d.notice" not in setup_js or "d.source_label" not in setup_js:
+        problems.append("setup_lab.js: experiment header does not set the label and notice from the experiment")
+    if 'id="header-label"' not in m.group(1) if m else True:
+        problems.append("index.html: #header-label is not inside the fixed header")
     return problems
 
 
@@ -65,7 +64,9 @@ def test_meta_carries_every_notice(client):
 
 def test_experiment_payloads_carry_their_mode_notice(client, make_experiment):
     assert check_experiment_payload(make_experiment(), "synthetic") == []
-    assert set(NOTICES) == {"synthetic", "historical"}
+    assert set(NOTICES) == {"synthetic", "speed_dreams"}
+    assert check_experiment_payload({"synthetic_notice": SPEED_DREAMS_NOTICE, "notice": SPEED_DREAMS_NOTICE}, "speed_dreams") == []
+    assert check_experiment_payload({"synthetic_notice": SYNTHETIC_NOTICE, "notice": SYNTHETIC_NOTICE}, "speed_dreams")
 
 
 def test_frontend_shows_the_right_notice_in_the_fixed_header():
@@ -81,9 +82,10 @@ def test_checker_detects_a_missing_notice_location(client, make_experiment):
     meta = client.get("/api/meta").json()
     assert check_meta({**meta, "notice": "x"})
     assert check_meta({**meta, "notices": {**meta["notices"], "synthetic": ""}})
-    assert check_meta({**meta, "notices": {k: v for k, v in meta["notices"].items() if k != "historical"}})
+    assert check_meta({**meta, "notices": {k: v for k, v in meta["notices"].items() if k != "synthetic"}})
+    assert check_meta({**meta, "notices": {k: v for k, v in meta["notices"].items() if k != "speed_dreams"}})
     d = make_experiment()
-    assert check_experiment_payload({**d, "synthetic_notice": HISTORICAL_NOTICE}, "synthetic")
+    assert check_experiment_payload({**d, "synthetic_notice": "other"}, "synthetic")
     assert check_experiment_payload({k: v for k, v in d.items() if k != "notice"}, "synthetic")
 
     index, setup, app, css = read_frontend()
@@ -92,6 +94,4 @@ def test_checker_detects_a_missing_notice_location(client, make_experiment):
     assert check_frontend(index.replace('id="banner"', 'id="elsewhere"'), setup, app, css)
     assert check_frontend(index, setup.replace("META.notices[mode]", "''"), app, css)
     assert check_frontend(index, setup, css=css.replace("position:sticky", "position:static"), app_js=app)
-    assert check_frontend(index, setup, app.replace("showNotice('synthetic'); return await viewTelemetryStandalone", "return await viewTelemetryStandalone"), css)
     assert check_frontend(index, setup, app.replace("head === 'dashboard') { setNav('dashboard'); showNotice('synthetic');", "head === 'dashboard') { setNav('dashboard');"), css)
-    assert check_frontend(index, setup, app.replace("showNotice('historical'); return await viewSessions", "return await viewSessions"), css)

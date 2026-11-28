@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import csv
-import hashlib
 import io
+import logging
+import math
+import os
 import uuid
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import text
 from trialforge import (
     AdapterRegistry,
     Constraint,
@@ -25,9 +26,7 @@ from trialforge import (
     ExperimentStatus,
     Factor,
     LocalBackgroundRunner,
-    Measurement,
     MeasurementDefinition,
-    MeasurementEngine,
     Objective,
     ReportEngine,
     RunStatus,
@@ -36,27 +35,29 @@ from trialforge import (
 from db.config import resolve_db_url, sqlite_file_path
 from db.models.common import APP_F1
 from db.scoped import ScopedExperimentRepository
-from f1lab import LABEL_IMPORTED, LABEL_MIXED, LABEL_SYNTHETIC, notice_for, provenance_notice
 from f1lab.adapters.sim_adapter import F1SimulatorAdapter
-from f1lab.adapters.telemetry import _CANON, EXTRA, SECTORS, UNAVAILABLE_TIMESTAMP, parse_telemetry_csv, to_measurements
+from f1lab.adapters.speed_dreams.factor_mapping import MAPPED_FACTOR_SPECS, FactorMapping, from_sim_unit
+from f1lab.adapters.speed_dreams.result_parser import LAP_TIME_UNIT, TOP_SPEED_UNIT
+from f1lab.adapters.speed_dreams.runner import RealRunner, Runner
+from f1lab.adapters.speed_dreams.status import SimulatorStatus, SimulatorStatusProbe
+from f1lab.adapters.speed_dreams_adapter import DEFAULT_RUN_TIMEOUT_S, SpeedDreamsAdapter
 from f1lab.adapters.vehicle_model import BASELINE, FACTORS, METRIC_UNITS
 from f1lab.api.schemas import ExperimentRequest
-from f1lab.integrations.historical.providers import PROVENANCE_DEMO, PROVENANCE_USER
+from f1lab.provenance import label_for, notice_for
 from f1lab.services import narrative, report_html
 
 ADAPTER_PREFIX = "f1-sim/"
+ENV_MAX_EXPERIMENT_SECONDS = "SPEED_DREAMS_MAX_EXPERIMENT_SECONDS"
+ENV_DATADIR = "SPEED_DREAMS_DATADIR"
+DEFAULT_MAX_EXPERIMENT_SECONDS = 3600  # design decision 4: a setting, set from the Discovery measurement of per-run duration
+SPEED_DREAMS_MODE = "speed_dreams"
+STARTUP_PROBE_SECONDS = 5.0  # Requirement 9.3: the background check delays startup by at most this long
+log = logging.getLogger("f1lab.lab")
 GENERATORS = {4: ["D=ABC"], 3: ["C=AB"]}  # half fractions of the enabled factors (resolution IV and III)
-NOTABLE = {"unit_converted": "unit converted", "statistical_outlier": "outlier", "sensor_warning": "sensor warning", "timestamp_unavailable": "no timestamp"}
 
 
 def mode_of(spec: ExperimentSpec) -> str:
     return spec.metadata.get("mode", "synthetic")
-
-
-def _run_imported(r) -> bool:
-    """True if any measurement of the run came from an imported CSV."""
-    return any(m.metadata.get("imported") for m in r.measurements)
-
 
 
 # Which design settings each method uses. Anything else the user typed is ignored by the SDK designer and is reported as such.
@@ -64,6 +65,7 @@ DESIGN_CONTROLS: dict[str, tuple[str, ...]] = {
     "factorial": ("replicates",), "ofat": ("replicates",), "fractional_factorial": ("replicates", "center_points"),
     "central_composite": ("center_points",), "box_behnken": ("center_points",), "random": ("n_runs",),
 }  # fmt: skip
+
 
 class NotFound(KeyError):
     pass
@@ -73,47 +75,38 @@ class Conflict(RuntimeError):
     pass
 
 
-class MissingSourceField(ValueError):
-    """A measurement cannot be created because a source-file fact is unavailable (Req 13.8). ``field`` names it."""
-
-    def __init__(self, field: str) -> None:
-        super().__init__(f"cannot create measurements: {field} is unavailable")
-        self.field = field
+def per_run_seconds(laps: int) -> int:
+    """Measured session duration of one Speed Dreams run (design: ``ceil(2 + 0.30 x laps)`` seconds)."""
+    return math.ceil(2 + 0.30 * laps)
 
 
-class SetupLinkError(ValueError):
-    """A Setup_Link submission was rejected before anything was written. ``missing`` names factors without a value or statement."""
-
-    def __init__(self, message: str, missing: list[str] | None = None) -> None:
-        super().__init__(message)
-        self.missing = missing or []
+def max_run_budget(laps: int, max_experiment_seconds: float = DEFAULT_MAX_EXPERIMENT_SECONDS) -> int:
+    """The largest N whose total duration (N sequential runs) fits the maximum experiment duration (Requirement 10.6)."""
+    return int(max_experiment_seconds // per_run_seconds(laps))
 
 
-SETUP_LINK_MAX_LAPS, SETUP_LINK_MAX_METRICS = 100, 50
-SETUP_LINK_LAP_METRICS = {"lap_time": "lap_time_s", "sector_1": "sector_1_s", "sector_2": "sector_2_s", "sector_3": "sector_3_s"}
-SETUP_LINK_METRICS = (*SETUP_LINK_LAP_METRICS, "top_speed")
-UNVERIFIED_FLAG = "unverified_setup"
+def estimated_minutes(runs: int, laps: int) -> int:
+    """Estimated total run time in minutes, rounded up (Requirement 10.8)."""
+    return math.ceil(runs * per_run_seconds(laps) / 60)
 
 
-def source_facts(csv_text: str, time_unit: str, filename: str | None) -> dict[str, Any]:
-    """Original filename, file hash, Column_Mapping and units of a CSV (Req 13.7). Unavailable values are None/empty."""
-    header = next(csv.reader(io.StringIO(csv_text.lstrip("\ufeff"))), [])
-    names = {h.strip().lower(): h.strip() for h in header if h and h.strip()}
-    mapping = {k: names[k] for k in (*_CANON, "timestamp", *EXTRA) if k in names}
-    return {
-        "original_filename": (filename or "").strip() or None,
-        "file_hash": hashlib.sha256(csv_text.encode()).hexdigest() if csv_text else None,
-        "column_mapping": mapping, "units": {"time": "ms" if time_unit == "ms" else "seconds"} if time_unit else {},
-    }
+def validate_run_budget(run_budget: Any, laps: int, max_experiment_seconds: float = DEFAULT_MAX_EXPERIMENT_SECONDS) -> int:
+    """Return ``run_budget`` when it is a whole number in 1..max; otherwise raise ``ValueError`` stating the range (Requirement 10.7)."""
+    upper = max_run_budget(laps, max_experiment_seconds)
+    if isinstance(run_budget, bool) or not isinstance(run_budget, int) or not 1 <= run_budget <= upper:
+        raise ValueError(
+            f"run_budget must be a whole number from 1 to {upper} for {laps} laps "
+            f"(maximum experiment duration {int(max_experiment_seconds)} s, {per_run_seconds(laps)} s per run); got {run_budget!r}"
+        )
+    return run_budget
 
 
-def require_source_facts(facts: dict[str, Any]) -> None:
-    for name in ("original_filename", "file_hash", "column_mapping", "units"):
-        if not facts.get(name):
-            raise MissingSourceField(name)
-
-
-def measurement_definitions() -> list[MeasurementDefinition]:
+def measurement_definitions(mode: str = "synthetic") -> list[MeasurementDefinition]:
+    if mode == SPEED_DREAMS_MODE:  # Derivable_Metrics only: never an estimated or zero-filled metric (Requirement 6.6)
+        return [
+            MeasurementDefinition(metric="lap_time", unit=LAP_TIME_UNIT, required=True),
+            MeasurementDefinition(metric="top_speed", unit=TOP_SPEED_UNIT, required=False),
+        ]
     defs = [MeasurementDefinition(metric=m, unit=u, required=m not in ("top_speed", "tyre_degradation")) for m, u in METRIC_UNITS.items()]
     return defs
 
@@ -121,8 +114,20 @@ def measurement_definitions() -> list[MeasurementDefinition]:
 class LabService:
     """Owns the SDK service, the per-experiment adapters and the background runner."""
 
-    def __init__(self, db_path: str | None = None, data_dir: str | None = None) -> None:
-        """``db_path`` is for tests only; production always uses the root database (``TRIALFORGE_DB`` / ``data/trialforge.db``)."""
+    def __init__(
+        self,
+        db_path: str | None = None,
+        data_dir: str | None = None,
+        *,
+        speed_dreams_runner: Runner | None = None,
+        speed_dreams_datadir: str | os.PathLike[str] | None = None,
+        speed_dreams_executable: str | None = None,
+        max_experiment_seconds: float | None = None,
+    ) -> None:
+        """``db_path`` is for tests only; production always uses the root database (``TRIALFORGE_DB`` / ``data/trialforge.db``).
+
+        ``speed_dreams_runner`` is the Runner shared by every Speed Dreams experiment (``RealRunner`` in production, ``FakeRunner`` in tests).
+        """
         url = resolve_db_url(db_path)
         file = sqlite_file_path(url)
         self.data_dir = Path(data_dir) if data_dir else (file.parent if file else Path("data"))
@@ -130,16 +135,115 @@ class LabService:
         self.repo = ScopedExperimentRepository(APP_F1, url)
         self.svc = ExperimentService(registry=self.registry, repository=self.repo)
         self.runner = LocalBackgroundRunner(self.svc)
+        env_datadir = os.environ.get(ENV_DATADIR, "").strip()
+        self.speed_dreams_datadir = Path(speed_dreams_datadir) if speed_dreams_datadir else (Path(env_datadir) if env_datadir else None)
+        self.speed_dreams_runner: Runner = speed_dreams_runner or RealRunner(speed_dreams_executable, datadir=self.speed_dreams_datadir)
+        self.status_probe = SimulatorStatusProbe(speed_dreams_executable, datadir=self.speed_dreams_datadir)
+        self.simulator_status: SimulatorStatus | None = None  # cached last probe result (Requirements 9.2, 9.3, 9.4)
+        self._probe_task: asyncio.Task | None = None
+        self._sd_adapters: list[SpeedDreamsAdapter] = []
+        env_max = os.environ.get(ENV_MAX_EXPERIMENT_SECONDS, "").strip()
+        self.max_experiment_seconds: float = (
+            max_experiment_seconds if max_experiment_seconds is not None else (float(env_max) if env_max else DEFAULT_MAX_EXPERIMENT_SECONDS)
+        )
 
     # ------------------------------------------------------------------ lifecycle
     async def startup(self) -> list[dict]:
-        """Re-register adapters for stored experiments and recover runs interrupted by a restart."""
+        """Probe the simulator (bounded to 5 s), re-register adapters for stored experiments, recover interrupted runs.
+
+        Requirements 9.3 (background check, at most 5 s of startup delay), 10.4 (``recover()`` well within 30 s of start),
+        10.5 (a run that cannot be recovered is marked failed; the others continue).
+        """
+        self._probe_task = asyncio.create_task(self._probe_and_cache())
+        await asyncio.wait({self._probe_task}, timeout=STARTUP_PROBE_SECONDS)  # keeps running in the background if slower
         for exp_id in self.repo.list_ids():
-            self._register_adapter(self.repo.get_spec(exp_id))
-        return await self.svc.recover()
+            try:
+                self._register_adapter(self.repo.get_spec(exp_id))
+            except Exception as exc:  # noqa: BLE001  recover() then fails that experiment's runs with a reason
+                log.warning("could not register the adapter of experiment %s: %s", exp_id, exc)
+        actions: list[dict] = []
+        for exp_id in self.repo.list_ids():
+            try:
+                actions.extend(await self.svc.recover(exp_id))
+            except Exception as exc:  # noqa: BLE001  one experiment must not stop the others
+                log.exception("recovery of experiment %s failed", exp_id)
+                actions.append({"experiment_id": exp_id, "run_id": None, "action": "fail", "reason": f"recovery failed: {exc}"})
+        for exp_id in {a["experiment_id"] for a in actions if a["action"] == "retry"}:
+            self.runner.submit(exp_id)  # re-queued runs are executed again, once, from the start
+        return actions
+
+    async def _probe_and_cache(self, timeout_s: float = STARTUP_PROBE_SECONDS) -> SimulatorStatus:
+        status = await asyncio.to_thread(self.status_probe.check, timeout_s)
+        self.simulator_status = status
+        for adapter in self._sd_adapters:
+            adapter.sim_status = status
+        return status
+
+    async def check_simulator_status(self) -> SimulatorStatus:
+        """Re-run the probe on demand (Requirement 9.2); caches and returns the result. Starts no Speed Dreams session."""
+        return await self._probe_and_cache()
+
+    INSTALL_INSTRUCTIONS = "f1-setup-lab/README.md"
+
+    def simulator_status_view(self, status: SimulatorStatus | None = None) -> dict[str, Any]:
+        """JSON view of a Simulator_Status (Requirements 9.1, 9.5, 9.6, 9.7). Failure: one reason, empty lists, install pointer."""
+        st = status if status is not None else self.simulator_status
+        if st is None:
+            return {"checked": False, "installed": False, "version": None, "executable_path": None, "checked_at": None,
+                    "reason": "not checked yet", "cars": [], "tracks": [], "ai_drivers": [], "session_types": [],
+                    "install_instructions": self.INSTALL_INSTRUCTIONS}  # fmt: skip
+        ok = st.installed
+        return {
+            "checked": True, "installed": ok, "version": st.version, "executable_path": st.executable_path,
+            "checked_at": st.checked_at_iso, "reason": st.reason,
+            "cars": list(st.cars) if ok else [], "tracks": list(st.tracks) if ok else [],
+            "ai_drivers": list(st.ai_drivers) if ok else [], "session_types": self._session_types() if ok else [],
+            "install_instructions": self.INSTALL_INSTRUCTIONS,
+        }  # fmt: skip
+
+    def _session_types(self) -> list[str]:
+        """Race manager names offered by the installation (``config/raceman/<name>.xml``); empty when unreadable."""
+        try:
+            return sorted(p.stem for p in (self._resolve_speed_dreams_datadir() / "config" / "raceman").glob("*.xml"))
+        except (OSError, ValueError):
+            return []
+
+    def session_options(self) -> dict[str, list[str]]:
+        view = self.simulator_status_view()
+        return {k: view[k] for k in ("cars", "tracks", "ai_drivers", "session_types")}
+
+    def run_diagnostics(self, exp_id: str, run_id: str) -> dict[str, Any]:
+        """Failure reason and captured output (last 50 lines of stdout and stderr) of the run's latest attempt directory."""
+        res = self._result(exp_id)
+        run = next((r for r in res.runs if r.run_id == run_id), None)
+        if run is None:
+            raise NotFound(run_id)
+        base = self.data_dir / "speed-dreams-runs" / exp_id
+        dirs = [p for p in (base.glob(f"{run_id}*") if base.is_dir() else []) if p.is_dir() and (p.name == run_id or p.name.startswith(f"{run_id}-attempt"))]
+        latest = max(dirs, key=lambda p: p.stat().st_mtime_ns, default=None)
+
+        def tail(name: str) -> list[str]:
+            try:
+                return (latest / name).read_text(encoding="utf-8", errors="replace").splitlines()[-50:] if latest else []
+            except OSError:
+                return []
+
+        return {
+            "run_id": run_id, "experiment_id": exp_id, "status": run.status.value, "attempts": run.attempts, "error": run.error,
+            "run_directory": str(latest) if latest else None, "stdout_tail": tail("stdout.log"), "stderr_tail": tail("stderr.log"),
+        }  # fmt: skip
+
+    def cached_simulator_status(self) -> SimulatorStatus | None:
+        """The last probe result without running a probe (``None`` until the first check completes)."""
+        return self.simulator_status
 
     def _register_adapter(self, spec: ExperimentSpec) -> None:
         if spec.adapter_name and spec.adapter_name not in self.registry:
+            if mode_of(spec) == SPEED_DREAMS_MODE:
+                adapter = self._speed_dreams_adapter(spec)
+                self.registry.register(adapter)
+                self._sd_adapters.append(adapter)
+                return
             cfg = spec.metadata.get("lab", {})
             self.registry.register(
                 F1SimulatorAdapter(
@@ -150,13 +254,94 @@ class LabService:
                 )  # fmt: skip
             )
 
+    def _resolve_speed_dreams_datadir(self) -> Path:
+        if self.speed_dreams_datadir is not None:
+            return self.speed_dreams_datadir
+        exe = self.status_probe.configured_path()
+        found = self.status_probe._data_dir(exe) if exe else None
+        if found is None:
+            raise ValueError("the Speed Dreams data directory is not available; set SPEED_DREAMS_DATADIR or SPEED_DREAMS_BIN")
+        return found
+
+    def _speed_dreams_adapter(self, spec: ExperimentSpec) -> SpeedDreamsAdapter:
+        md = spec.metadata
+        return SpeedDreamsAdapter(
+            spec.adapter_name or "",
+            runner=self.speed_dreams_runner,
+            factor_mapping=FactorMapping(self._resolve_speed_dreams_datadir()),
+            runs_root=self.data_dir / "speed-dreams-runs",
+            car=md["car"], track=md["track"], laps=md["laps"], ai_driver=md["ai_driver"],
+            session_type=md.get("session_type", "practice"),
+            status=self.simulator_status,
+            run_timeout_seconds=DEFAULT_RUN_TIMEOUT_S,
+        )  # fmt: skip
+
     async def shutdown(self) -> None:
+        """Stop background runs, then every adapter (which terminates its Speed Dreams process tree, Requirement 7.5)."""
+        task, self._probe_task = self._probe_task, None
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         await self.runner.shutdown()
         await self.registry.shutdown_all()
+        runner_shutdown = getattr(self.speed_dreams_runner, "shutdown", None)
+        if runner_shutdown is not None:  # RealRunner: terminate any process tree still alive, in under 15 s
+            await runner_shutdown()
 
     # ------------------------------------------------------------------ creation
+    def require_simulator_available(self) -> None:
+        """Requirement 1.9: refuse a ``speed_dreams`` request while the cached Simulator_Status is not available, stating its reason.
+
+        A status that was never computed is not a failure; the adapter's own installation check still guards the runs."""
+        st = self.simulator_status
+        if st is not None and not st.installed:
+            raise ValueError(f"Speed Dreams is not available: {st.reason or 'unknown reason'}; use the synthetic model or fix the installation")
+
     def build_spec(self, req: ExperimentRequest, exp_id: str) -> ExperimentSpec:
+        if getattr(req, "mode", "synthetic") == SPEED_DREAMS_MODE:
+            self.require_simulator_available()
+            return self._build_speed_dreams_spec(req, exp_id)
         return self._build_synthetic_spec(req, exp_id)
+
+    def update_mode(self, exp_id: str, mode: str) -> None:
+        """There is no way to change a stored experiment's mode (Requirement 1.10): always refused."""
+        stored = mode_of(self._result(exp_id).spec)
+        raise Conflict(f"the mode of experiment '{exp_id}' is {stored!r} and cannot be changed (requested {mode!r})")
+
+    def run_estimate(self, laps: int, run_budget: int) -> dict[str, Any]:
+        """The accepted run budget range and the estimated total run time for the Speed Dreams form (Requirements 10.6, 10.8)."""
+        return {
+            "max_experiment_seconds": self.max_experiment_seconds, "per_run_seconds": per_run_seconds(laps),
+            "run_budget_max": max_run_budget(laps, self.max_experiment_seconds), "estimated_minutes": estimated_minutes(run_budget, laps),
+        }  # fmt: skip
+
+    def _build_speed_dreams_spec(self, req: ExperimentRequest, exp_id: str) -> ExperimentSpec:
+        opts = {k: getattr(req, k, None) for k in ("car", "track", "ai_driver", "session_type", "laps")}
+        missing = [k for k, v in opts.items() if v is None]
+        if missing:
+            raise ValueError("a speed_dreams experiment needs " + ", ".join(missing))
+        laps = opts["laps"]
+        d = req.design
+        validate_run_budget(d.run_budget, laps, self.max_experiment_seconds)
+        mapped = FactorMapping(self._resolve_speed_dreams_datadir()).mapped_factors(opts["car"])
+        app_units = {s.name: s.app_unit for s in MAPPED_FACTOR_SPECS}
+        factors = []
+        for name, ref in mapped.items():
+            lo, hi = (from_sim_unit(v, app_units[name], ref.unit) for v in (ref.min, ref.max))
+            factors.append(Factor(name=name, factor_type="continuous", lower=lo, upper=hi, unit=app_units[name], default=round((lo + hi) / 2, 6)))
+        if len(factors) < 2:
+            raise ValueError(f"car '{opts['car']}' offers fewer than two adjustable factors ({sorted(mapped)}); choose another car")
+        method, options = self._design_options(req, len(factors))
+        return ExperimentSpec(
+            experiment_id=exp_id, name=req.name, hypothesis=req.hypothesis,
+            description="F1 SETUP LAB experiment on the Speed Dreams racing simulator (open source, not Formula 1).",
+            factors=factors, objectives=[Objective(metric="lap_time", direction="minimize")],
+            measurement_definitions=measurement_definitions(SPEED_DREAMS_MODE), design_method=method, design_options=options,
+            adapter_name=ADAPTER_PREFIX + exp_id, run_budget=d.run_budget, random_seed=d.seed,
+            execution=ExecutionPolicy(max_retries=req.simulator.max_retries, max_concurrency=2, run_timeout_seconds=DEFAULT_RUN_TIMEOUT_S),
+            metadata={"app": "f1-setup-lab", "synthetic": False, "mode": SPEED_DREAMS_MODE, **opts,
+                      "estimated_minutes": estimated_minutes(d.run_budget, laps), "design_settings": self.design_settings_applied(req)},
+        )  # fmt: skip
 
     @staticmethod
     def design_settings_applied(req: ExperimentRequest) -> dict[str, Any]:
@@ -206,7 +391,7 @@ class LabService:
             measurement_definitions=measurement_definitions(), design_method=method, design_options=options,
             adapter_name=ADAPTER_PREFIX + exp_id, run_budget=d.run_budget, random_seed=d.seed,
             execution=ExecutionPolicy(max_retries=req.simulator.max_retries, max_concurrency=4, run_timeout_seconds=120),
-            metadata={"app": "f1-setup-lab", "synthetic": True, "lab": req.simulator.model_dump(), "min_stability": req.min_stability,
+            metadata={"app": "f1-setup-lab", "synthetic": True, "mode": "synthetic", "lab": req.simulator.model_dump(), "min_stability": req.min_stability,
                       "design_settings": self.design_settings_applied(req)},
         )  # fmt: skip
 
@@ -233,19 +418,18 @@ class LabService:
             raise NotFound(exp_id) from None
 
     @staticmethod
-    def _run_row(r) -> dict:
+    def _run_row(r, source_label: str) -> dict:
         out = narrative.run_outcomes(r) if r.status == RunStatus.COMPLETED else {}
-        imported = _run_imported(r)
         return {
             "run_id": r.run_id, "order": r.order, "status": r.status.value, "configuration": r.configuration,
             "coded": r.coded, "replicate": r.replicate, "attempts": r.attempts, "error": r.error,
             "outcomes": {k: round(v, 4) for k, v in out.items()},
             "feasible": r.metadata.get("feasible") if r.status == RunStatus.COMPLETED else None,
             "point_kind": r.metadata.get("point_kind") or ("center" if r.metadata.get("center_point") else None),
-            "iteration": r.metadata.get("sequential_iteration"), "imported": imported,
-            "source_label": LABEL_IMPORTED if imported else LABEL_SYNTHETIC,
-            "lap_count": len({m.metadata["lap"] for m in r.measurements if "lap" in m.metadata}),
-            "sector_count": sum(1 for m in r.measurements if m.metric in SECTORS),
+            "iteration": r.metadata.get("sequential_iteration"),
+            "source_label": source_label,
+            "failure_reason": r.error if r.status == RunStatus.FAILED else None,
+            "diagnostics_url": f"/api/experiments/{r.experiment_id}/runs/{r.run_id}/diagnostics" if r.status == RunStatus.FAILED else None,
             "quality_warnings": r.metadata.get("quality_warnings", [])[:5],
         }  # fmt: skip
 
@@ -253,7 +437,8 @@ class LabService:
         counts = {s.value: 0 for s in RunStatus}
         for r in res.runs:
             counts[r.status.value] += 1
-        rows = [self._run_row(r) for r in res.runs]
+        src = self._provenance(res)
+        rows = [self._run_row(r, src) for r in res.runs]
         feasible = [r for r in rows if r["status"] == "completed" and r["feasible"] and "lap_time" in r["outcomes"]]
         best = min(feasible, key=lambda r: r["outcomes"]["lap_time"]) if feasible else None
         spec = res.spec
@@ -281,32 +466,24 @@ class LabService:
 
     @staticmethod
     def _source_counts(res: ExperimentResult) -> dict[str, int]:
+        """Completed runs per Simulation_Source; the key is the experiment's mode."""
         done = [r for r in res.runs if r.status == RunStatus.COMPLETED]
-        imported = sum(1 for r in done if _run_imported(r))
-        return {"synthetic": len(done) - imported, "imported": imported}
+        return {mode_of(res.spec): len(done)}
 
-    @classmethod
-    def _provenance(cls, res: ExperimentResult) -> str:
-        """Where the results of the COMPLETED runs came from. Runs that are queued, failed or cancelled are not considered."""
-        c = cls._source_counts(res)
-        if c["imported"] and c["synthetic"]:
-            return LABEL_MIXED
-        if c["imported"]:
-            return LABEL_IMPORTED
-        if c["synthetic"]:
-            return LABEL_SYNTHETIC
-        notice_for(mode_of(res.spec))  # no completed runs: the mode decides, and an unknown mode is an error
-        return LABEL_SYNTHETIC
+    @staticmethod
+    def _provenance(res: ExperimentResult) -> str:
+        """The Provenance_Label of the experiment: the Simulation_Source (mode) decides; an unknown mode is an error."""
+        return label_for(mode_of(res.spec))
 
     def detail(self, exp_id: str) -> dict:
         res = self._result(exp_id)
         d = self._summary(res)
-        d["runs"] = [self._run_row(r) for r in res.runs]
+        d["runs"] = [self._run_row(r, self._provenance(res)) for r in res.runs]
         d["design"] = self.design_view(res)
         d["simulator"] = res.spec.metadata.get("lab", {})
         d["synthetic_notice"] = notice_for(mode_of(res.spec))
         label = self._provenance(res)
-        d["notice"] = provenance_notice(label)
+        d["notice"] = notice_for(mode_of(res.spec))
         d["source_label"] = label
         d["source_counts"] = self._source_counts(res)
         return d
@@ -335,7 +512,8 @@ class LabService:
         }  # fmt: skip
 
     def runs(self, exp_id: str) -> list[dict]:
-        return [self._run_row(r) for r in self._result(exp_id).runs]
+        res = self._result(exp_id)
+        return [self._run_row(r, self._provenance(res)) for r in res.runs]
 
     # ------------------------------------------------------------------ execution
     def execute(self, exp_id: str) -> dict:
@@ -361,90 +539,6 @@ class LabService:
         self._register_adapter(res.spec)
         self.runner.submit(exp_id)
         return {"retried": len(failed)}
-
-    # ------------------------------------------------------------------ telemetry
-    def telemetry_preview(self, csv_text: str, time_unit: str = "s", provenance_status: str = PROVENANCE_USER) -> dict:
-        """Parse a CSV and use the SDK's MeasurementEngine to convert units and flag outlier laps (nothing is deleted)."""
-        parsed = parse_telemetry_csv(csv_text, time_unit)
-        out: dict[str, Any] = {"errors": parsed.errors, "laps": [], "summary": None, "time_unit": time_unit}
-        if not parsed.laps:
-            return out
-        ms = to_measurements("preview", parsed, "preview", provenance_status)
-        eng = MeasurementEngine(measurement_definitions())
-        _, assessed, warnings = eng.assess(ms, "preview")
-        by_lap: dict[int, dict] = {}
-        for m in assessed:
-            lap = by_lap.setdefault(m.metadata["lap"], {"lap": m.metadata["lap"], "flags": {}})
-            lap[m.metric] = round(float(m.value), 4)
-            notable = [NOTABLE.get(f, f) for f in m.quality_flags if f not in ("run_id_bound", "timestamp_assumed_utc", "timestamp_unavailable")]
-            if notable:
-                lap["flags"][m.metric] = notable
-        laps = [by_lap[k] for k in sorted(by_lap)]
-        for lap in laps:
-            lap["outlier"] = "outlier" in " ".join(
-                lap["flags"].get("lap_time", [])
-            )  # lap flagged by its lap time; sector flags stay as tags
-        times = [lap["lap_time"] for lap in laps if "lap_time" in lap]
-        out.update(laps=laps, warnings=warnings, summary={
-            "laps": len(laps), "best_lap": min(times), "mean_lap": sum(times) / len(times),
-            "outlier_laps": [lap["lap"] for lap in laps if lap["outlier"]],
-            "unit_converted": any("unit_converted" in m.quality_flags for m in assessed),
-        })  # fmt: skip
-        return out
-
-    def import_session(self, csv_text: str, time_unit: str, filename: str, provenance_status: str = PROVENANCE_USER) -> dict:
-        """Session import: parse and validate a CSV and describe the session. Creates no experiment attachment (Req 14.5)."""
-        parsed = parse_telemetry_csv(csv_text, time_unit)
-        if not parsed.laps:
-            raise ValueError("; ".join(parsed.errors) or "no usable laps in the file")
-        facts = source_facts(csv_text, time_unit, filename)
-        require_source_facts(facts)
-        return {**facts, "provenance_status": provenance_status, "synthetic": provenance_status == PROVENANCE_DEMO,
-                "lap_count": len(parsed.laps), "sector_count": len(parsed.laps) * len(SECTORS), "row_errors": parsed.errors}
-
-    async def attach_telemetry(self, exp_id: str, run_id: str, csv_text: str, time_unit: str, filename: str,
-                               provenance_status: str = PROVENANCE_USER) -> dict:
-        """Explicit attach of a CSV's laps and sectors to one run. Nothing is stored unless every source fact is available (Req 13.8)."""
-        res = self._result(exp_id)
-        run = next((r for r in res.runs if r.run_id == run_id), None)
-        if run is None:
-            raise NotFound(run_id)
-        parsed = parse_telemetry_csv(csv_text, time_unit)
-        if not parsed.laps:
-            raise ValueError("; ".join(parsed.errors) or "no usable laps in the file")
-        facts = source_facts(csv_text, time_unit, filename)
-        require_source_facts(facts)
-        ms = to_measurements(run_id, parsed, f"csv:{filename}", provenance_status)
-        for m in ms:
-            m.metadata.update(facts)
-        updated = await self.svc.ingest_measurements(exp_id, run_id, ms)
-        return {"run": self._run_row(updated), "row_errors": parsed.errors,
-                "lap_count": len(parsed.laps), "sector_count": len(parsed.laps) * len(SECTORS)}
-
-    def telemetry(self, exp_id: str) -> list[dict]:
-        """Per-run laps/sectors from stored measurements, with the SDK's quality flags."""
-        out = []
-        for r in self._result(exp_id).runs:
-            if not r.measurements:
-                continue
-            laps: dict[int, dict] = {}
-            for m in r.measurements:
-                if "lap" not in m.metadata:
-                    continue
-                lap = laps.setdefault(m.metadata["lap"], {"lap": m.metadata["lap"], "flags": {}})
-                lap[m.metric] = round(float(m.value), 4) if isinstance(m.value, (int, float)) else m.value
-                notable = [NOTABLE.get(f, f) for f in m.quality_flags if f not in ("run_id_bound", "timestamp_assumed_utc", "timestamp_unavailable")]
-                if notable:
-                    lap["flags"][m.metric] = notable
-            rows = [laps[k] for k in sorted(laps)]
-            for lap in rows:
-                lap["outlier"] = "outlier" in " ".join(
-                    lap["flags"].get("lap_time", [])
-                )  # lap flagged by its lap time; sector flags stay as tags
-            out.append({"run_id": r.run_id, "order": r.order, "status": r.status.value, "configuration": r.configuration,
-                        "source": r.measurements[0].source, "synthetic": not any(m.metadata.get("imported") for m in r.measurements),
-                        "laps": rows})  # fmt: skip
-        return out
 
     # ------------------------------------------------------------------ analysis & optimisation
     def _completed(self, exp_id: str) -> ExperimentResult:
@@ -512,7 +606,7 @@ class LabService:
             "recommendation": rec,
             "effects": rec["effects"],
             "synthetic_notice": notice_for(mode_of(res.spec)),
-            "notice": provenance_notice(self._provenance(res)),
+            "notice": notice_for(mode_of(res.spec)),
             "source_label": self._provenance(res),
         }
 
@@ -521,14 +615,13 @@ class LabService:
         res = self._result(exp_id)
         runs = self.runs(exp_id)
         design = self.design_view(res)
-        return report_html.render(res.spec.name, res.spec.hypothesis, data["recommendation"], design, runs, data["effects"], data["report"], mode_of(res.spec),
-                                  provenance=self._provenance(res))
+        return report_html.render(res.spec.name, res.spec.hypothesis, data["recommendation"], design, runs, data["effects"], data["report"], mode_of(res.spec))
 
     def csv_export(self, exp_id: str, kind: str) -> str:
         res = self._result(exp_id)
         if kind == "runs":
-            by_run = {r.run_id: (LABEL_IMPORTED if _run_imported(r) else LABEL_SYNTHETIC) for r in res.runs}
-            return self._with_source(ReportEngine.to_csv(res), lambda row: by_run.get(row.get("run_id"), LABEL_SYNTHETIC))
+            label = self._provenance(res)
+            return self._with_source(ReportEngine.to_csv(res), lambda row: label)
         if kind == "measurements":
             return ReportEngine.measurements_csv(res)  # already has a per-measurement ``source`` column
         if kind == "effects":
@@ -550,172 +643,7 @@ class LabService:
 
     def csv_notice(self, exp_id: str) -> str:
         """The data-source notice for a CSV download (sent as a response header, so the CSV itself stays machine-readable)."""
-        return provenance_notice(self._provenance(self._result(exp_id)))
-
-    # ------------------------------------------------------------------ Setup_Link (imported session -> experiment)
-    @staticmethod
-    def _finite(v: Any) -> float | None:
-        try:
-            f = float(v)
-        except (TypeError, ValueError):
-            return None
-        return f if f == f and f not in (float("inf"), float("-inf")) else None
-
-    def session_lap_values(self, hist, session_id: str, driver: str) -> dict[str, dict[int, float]]:
-        """``{metric: {lap_number: value}}`` the session holds for one driver. Metrics without any value are absent."""
-        out: dict[str, dict[int, float]] = {}
-        for rec in hist.laps(session_id, driver):
-            lap = rec.get("lap_number")
-            if lap is None or self._finite(lap) is None:
-                continue
-            for metric, col in SETUP_LINK_LAP_METRICS.items():
-                v = self._finite(rec.get(col))
-                if v is not None and v > 0:
-                    out.setdefault(metric, {})[int(lap)] = v
-        tel = hist.repo.telemetry(session_id, hist._driver_code(session_id, driver))
-        if not tel.empty and {"lap_number", "speed_kph"} <= set(tel.columns):
-            top = tel.dropna(subset=["lap_number", "speed_kph"]).groupby("lap_number")["speed_kph"].max()
-            for lap, v in top.items():
-                if self._finite(v) is not None and v >= 0:
-                    out.setdefault("top_speed", {})[int(lap)] = float(v)
-        return out
-
-    def setup_link_options(self, hist, session_id: str, driver: str, laps: list[int] | None = None) -> dict:
-        """Metrics the Setup_Link can offer: ``available`` False (not selectable) when the session has no value for the driver and laps."""
-        values = self.session_lap_values(hist, session_id, driver)
-        wanted = set(laps) if laps else None
-        metrics = [{"metric": m, "unit": METRIC_UNITS[m],
-                    "available": any(wanted is None or lap in wanted for lap in values.get(m, {}))} for m in SETUP_LINK_METRICS]
-        return {"driver": driver, "laps": sorted({lap for v in values.values() for lap in v}), "metrics": metrics}
-
-    @staticmethod
-    def _check_mapping(spec: ExperimentSpec, mapping: Any) -> tuple[dict[str, Any], bool]:
-        """Validate the Setup_Configuration against the experiment's factors. Returns (configuration, verified)."""
-        names = [f.name for f in spec.factors]
-        mapping = mapping if isinstance(mapping, dict) else {}
-        missing, config, verified = [], {}, True
-        for f in spec.factors:
-            entry = mapping.get(f.name)
-            entry = entry if isinstance(entry, dict) else {}
-            value, flag = entry.get("value"), entry.get("verified")
-            if value is None or (isinstance(value, str) and not value.strip()) or not isinstance(flag, bool):
-                missing.append(f.name)
-                continue
-            if f.factor_type == "continuous":
-                try:
-                    value = float(value)
-                except (TypeError, ValueError):
-                    raise SetupLinkError(f"factor '{f.name}' needs a numeric value, got {value!r}") from None
-            config[f.name] = value
-            verified = verified and flag
-        if missing:
-            raise SetupLinkError("the Setup_Configuration is unknown or incomplete; missing a value or a verified/unverified statement for factor(s): "
-                                 + ", ".join(missing), missing)
-        unknown = sorted(set(mapping) - set(names))
-        if unknown:
-            raise SetupLinkError(f"unknown factor(s) for this experiment: {', '.join(unknown)}")
-        return config, verified
-
-    def _purge_run(self, exp_id: str, run_id: str, plan, status) -> None:
-        """Remove everything one failed Setup_Link import wrote (run, measurements, queue rows) and restore the plan and status."""
-        engine = self.repo.db_engine
-        with engine.begin() as c:
-            for table in ("measurements", "processed_measurements", "jobs", "state_log", "runs"):
-                c.execute(text(f"DELETE FROM {table} WHERE run_id = :r"), {"r": run_id})
-        self.repo.save_plan(plan)
-        self.repo.set_status(exp_id, status, "setup link rolled back")
-
-    async def setup_link(self, hist, session_id: str, req: dict) -> dict:
-        """Send selected imported measurements to a TRIALFORGE experiment (Req 15.2-15.8, 15.10).
-
-        ``req``: ``driver``, ``laps`` (1-100), ``metrics`` (1-50), ``experiment_id`` or ``new_experiment`` (an ExperimentRequest body),
-        and ``factors`` = ``{factor: {"value": v, "verified": bool}}``. Everything is validated before anything is written.
-        One run is added to the experiment holding one measurement per selected lap and metric, each with the session's
-        Provenance_Status and ``source_session_id``. An unverified mapping flags them ``unverified_setup`` (excluded from analysis and training).
-        Any failure after validation removes the run and its measurements again."""
-        driver = str(req.get("driver") or "").strip()
-        laps_in, metrics_in = req.get("laps"), req.get("metrics")
-        if not driver or not isinstance(req.get("driver"), str):
-            raise SetupLinkError("select exactly one driver")
-        if not isinstance(laps_in, list) or not 1 <= len(set(laps_in)) <= SETUP_LINK_MAX_LAPS:
-            raise SetupLinkError(f"select between 1 and {SETUP_LINK_MAX_LAPS} laps")
-        if not isinstance(metrics_in, list) or not 1 <= len(set(metrics_in)) <= SETUP_LINK_MAX_METRICS:
-            raise SetupLinkError(f"select between 1 and {SETUP_LINK_MAX_METRICS} metrics")
-        if not all(isinstance(x, int) and not isinstance(x, bool) for x in laps_in):
-            raise SetupLinkError("laps must be whole lap numbers")
-        laps, metrics = sorted(set(laps_in)), list(dict.fromkeys(metrics_in))
-        exp_id, new = req.get("experiment_id"), req.get("new_experiment")
-        if bool(exp_id) == bool(new):
-            raise SetupLinkError("select exactly one target experiment: an existing experiment_id or a new_experiment")
-        session = hist.get_session(session_id)
-        values = self.session_lap_values(hist, session_id, driver)
-        absent = [lap for lap in laps if not any(lap in v for v in values.values())]
-        if absent:
-            raise SetupLinkError(f"laps not found for driver {driver} in this session: {', '.join(map(str, absent))}")
-        unavailable = [m for m in metrics if m not in SETUP_LINK_METRICS or not any(lap in values.get(m, {}) for lap in laps)]
-        if unavailable:
-            raise SetupLinkError(f"metric(s) unavailable for driver {driver} and the selected laps: {', '.join(map(str, unavailable))}")
-        if exp_id:
-            spec = self._result(exp_id).spec if exp_id in self.repo.list_ids() else None
-            if spec is None:
-                raise NotFound(exp_id)
-        else:
-            spec = self.build_spec(ExperimentRequest(**new), new.get("experiment_id") or "f1-" + uuid.uuid4().hex[:8])
-        config, verified = self._check_mapping(spec, req.get("factors"))
-        if not exp_id:
-            exp_id = self.create(ExperimentRequest(**new))["id"]
-            spec = self._result(exp_id).spec
-        status_before, plan_before = self.repo.get_status(exp_id), self.repo.get_plan(exp_id).model_copy(deep=True)
-        provenance = session.get("provenance_status")
-        synthetic = bool(session.get("synthetic")) or provenance == PROVENANCE_DEMO
-        flags = [] if verified else [UNVERIFIED_FLAG]
-        run = None
-        try:
-            run = self.svc.add_runs(exp_id, [config], iteration=len(plan_before.design_info.get("sequential_extensions", [])) + 1,
-                                    source="setup_link")[0]
-            ms = []
-            for lap in laps:
-                for metric in metrics:
-                    if lap not in values.get(metric, {}):
-                        continue
-                    meta = {"synthetic": synthetic, "imported": not synthetic, "provenance_status": provenance, "lap": lap,
-                            "source_session_id": session_id, "driver": driver, "setup_verified": verified, "timestamp_unavailable": True}
-                    ms.append(Measurement(run_id=run.run_id, metric=metric, value=values[metric][lap], unit=METRIC_UNITS[metric],
-                                          timestamp=UNAVAILABLE_TIMESTAMP, source=f"setup_link:{session_id}", metadata=meta, channel=f"lap_{lap}",
-                                          quality_flags=[*flags, "timestamp_unavailable"]))
-            strict, self.svc.strict_required_metrics = self.svc.strict_required_metrics, False  # the user chooses which metrics to send
-            try:
-                done = await self.svc.ingest_measurements(exp_id, run.run_id, ms)
-            finally:
-                self.svc.strict_required_metrics = strict
-            if not verified and done.status == RunStatus.FAILED:  # every measurement is excluded, so the SDK has no valid data to complete the run
-                done.error = "setup mapping is unverified: measurements are kept but excluded from analysis and training"
-                self.repo.save_run(done)
-            stored = self.repo.get_run(run.run_id)
-            if len(stored.measurements) != len(ms):
-                raise RuntimeError("stored measurement count differs from the import")
-        except Exception:
-            if run is not None:
-                self._purge_run(exp_id, run.run_id, plan_before, status_before)
-            raise
-        return {"experiment_id": exp_id, "run_id": run.run_id, "measurements_created": len(ms), "verified": verified,
-                "excluded_from_training": not verified, "provenance_status": provenance, "source_session_id": session_id}
-
-    def linked_experiments(self, session_id: str) -> list[dict]:
-        """Experiments holding measurements imported from ``session_id`` (installed as the historical service's link lookup)."""
-        import json
-
-        with self.repo.db_engine.connect() as c:
-            rows = c.execute(text("SELECT DISTINCT experiment_id, payload_json FROM measurements WHERE payload_json LIKE :p"),
-                             {"p": f"%{session_id}%"}).all()
-        ids = sorted({r[0] for r in rows if json.loads(r[1]).get("metadata", {}).get("source_session_id") == session_id})
-        out = []
-        for i in ids:
-            try:
-                out.append({"experiment_id": i, "name": self.repo.get_spec(i).name})
-            except KeyError:
-                continue
-        return out
+        return notice_for(mode_of(self._result(exp_id).spec))
 
     def delete_supported(self) -> bool:
         return False

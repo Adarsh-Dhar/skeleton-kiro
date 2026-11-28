@@ -1,0 +1,9 @@
+# task 3.3 raw lines: downforce probe (df_probe.sh), Speed Dreams v2.4.2, sc-cavallo-360, jarama, simplix idx0, 3 laps, fresh localdir + datadir per run
+# columns: front Clift / rear Clift -> per lap: time, top speed, damages. Default car values are 0.56 / 0.70 (Clift min 0.0 max 1.0 in the Supercars category)
+front=0.30 rear=0.40 | time=111.334 top speed=65.0804 damages=0 | time=107.484 top speed=66.7427 damages=0 | time=107.46 top speed=66.7544 damages=0
+front=0.46 rear=0.60 | time=109.936 top speed=65.1148 damages=0 | time=106.058 top speed=66.9599 damages=0 | time=106.052 top speed=66.9864 damages=0
+front=0.56 rear=0.70 | time=108.884 top speed=65.1216 damages=0 | time=104.552 top speed=67.0674 damages=0 | time=104.538 top speed=67.085 damages=0   (default, same as the 12-run baseline)
+front=0.66 rear=0.80 | time=108.086 top speed=65.1261 damages=0 | time=104.318 top speed=67.1813 damages=0 | time=104.076 top speed=67.2155 damages=0
+front=0.76 rear=0.90 | time=107.456 top speed=65.1585 damages=0 | time=110.392 top speed=67.2751 damages=1 | time=104.284 top speed=67.305 damages=1
+front=0.80 rear=0.90 | time=107.34 top speed=65.1477 damages=0 | time=109.538 top speed=67.2957 damages=4 | time=110.456 top speed=67.3117 damages=4
+front=1.00 rear=1.00 | time=107.582 top speed=65.1666 damages=2 | time=109.732 top speed=67.4253 damages=42 | time=109.668 top speed=67.4174 damages=69   (run twice, identical)

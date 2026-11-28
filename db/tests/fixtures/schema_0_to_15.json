@@ -1,0 +1,2479 @@
+{
+  "app_experiment_owner": {
+    "foreign_key_list": [],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 1,
+            "name": "app",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "ix_app_experiment_owner_app",
+        "origin": "c",
+        "partial": 0,
+        "strict": true,
+        "unique": 0
+      },
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "experiment_id",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_app_experiment_owner_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "ix_app_experiment_owner_app",
+        "sql": "CREATE INDEX ix_app_experiment_owner_app ON app_experiment_owner (app)",
+        "strict": true
+      },
+      {
+        "name": "sqlite_autoindex_app_experiment_owner_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE app_experiment_owner (\n\texperiment_id VARCHAR(100) NOT NULL, \n\tapp VARCHAR(40) NOT NULL, \n\tcreated_at DATETIME NOT NULL, \n\tCONSTRAINT pk_app_experiment_owner PRIMARY KEY (experiment_id)\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "experiment_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(100)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "app",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "created_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      }
+    ]
+  },
+  "app_schema_version": {
+    "foreign_key_list": [],
+    "index_list": [],
+    "index_sql": [],
+    "sql": "CREATE TABLE app_schema_version (version INTEGER PRIMARY KEY, name VARCHAR(200) NOT NULL, applied_at VARCHAR(40) NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "version",
+        "notnull": 0,
+        "pk": 1,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "name",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 2,
+        "dflt_value": "CURRENT_TIMESTAMP",
+        "name": "applied_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      }
+    ]
+  },
+  "f1_csv_upload": {
+    "foreign_key_list": [],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "file_hash",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_f1_csv_upload_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "sqlite_autoindex_f1_csv_upload_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE f1_csv_upload (\n\tfile_hash VARCHAR(64) NOT NULL, \n\toriginal_filename VARCHAR(255) NOT NULL, \n\tsize_bytes INTEGER NOT NULL, \n\tuploaded_at DATETIME NOT NULL, \n\tCONSTRAINT pk_f1_csv_upload PRIMARY KEY (file_hash)\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "file_hash",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(64)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "original_filename",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(255)"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "size_bytes",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "uploaded_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      }
+    ]
+  },
+  "f1_hist_column_mapping": {
+    "foreign_key_list": [
+      {
+        "from": "session_id",
+        "id": 0,
+        "match": "NONE",
+        "on_delete": "CASCADE",
+        "on_update": "NO ACTION",
+        "seq": 0,
+        "strict": true,
+        "table": "f1_hist_session",
+        "to": "session_id"
+      }
+    ],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "session_id",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_f1_hist_column_mapping_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "sqlite_autoindex_f1_hist_column_mapping_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE f1_hist_column_mapping (\n\tsession_id VARCHAR(200) NOT NULL, \n\tmapping_json TEXT NOT NULL, \n\tunits_json TEXT NOT NULL, \n\tduplicate_policy VARCHAR(30) NOT NULL, \n\torder_policy VARCHAR(30) NOT NULL, \n\tCONSTRAINT pk_f1_hist_column_mapping PRIMARY KEY (session_id), \n\tCONSTRAINT fk_f1_hist_column_mapping_session_id_f1_hist_session FOREIGN KEY(session_id) REFERENCES f1_hist_session (session_id) ON DELETE CASCADE\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "session_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "mapping_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "units_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "duplicate_policy",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(30)"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "order_policy",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(30)"
+      }
+    ]
+  },
+  "f1_hist_dataset": {
+    "foreign_key_list": [
+      {
+        "from": "session_id",
+        "id": 0,
+        "match": "NONE",
+        "on_delete": "CASCADE",
+        "on_update": "NO ACTION",
+        "seq": 0,
+        "strict": true,
+        "table": "f1_hist_session",
+        "to": "session_id"
+      }
+    ],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "session_id",
+            "seqno": 0,
+            "strict": true
+          },
+          {
+            "cid": 1,
+            "name": "name",
+            "seqno": 1,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_f1_hist_dataset_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "sqlite_autoindex_f1_hist_dataset_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE f1_hist_dataset (\n\tsession_id VARCHAR(200) NOT NULL, \n\tname VARCHAR(40) NOT NULL, \n\trows_json TEXT NOT NULL, \n\trows INTEGER NOT NULL, \n\tfetched_at VARCHAR(40), \n\tCONSTRAINT pk_f1_hist_dataset PRIMARY KEY (session_id, name), \n\tCONSTRAINT fk_f1_hist_dataset_session_id_f1_hist_session FOREIGN KEY(session_id) REFERENCES f1_hist_session (session_id) ON DELETE CASCADE\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "session_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "name",
+        "notnull": 1,
+        "pk": 2,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "rows_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "rows",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "fetched_at",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      }
+    ]
+  },
+  "f1_hist_frame": {
+    "foreign_key_list": [
+      {
+        "from": "session_id",
+        "id": 0,
+        "match": "NONE",
+        "on_delete": "CASCADE",
+        "on_update": "NO ACTION",
+        "seq": 0,
+        "strict": true,
+        "table": "f1_hist_session",
+        "to": "session_id"
+      }
+    ],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "session_id",
+            "seqno": 0,
+            "strict": true
+          },
+          {
+            "cid": 1,
+            "name": "kind",
+            "seqno": 1,
+            "strict": true
+          },
+          {
+            "cid": 2,
+            "name": "driver",
+            "seqno": 2,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_f1_hist_frame_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "sqlite_autoindex_f1_hist_frame_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE f1_hist_frame (\n\tsession_id VARCHAR(200) NOT NULL, \n\tkind VARCHAR(20) NOT NULL, \n\tdriver VARCHAR(20) NOT NULL, \n\tcolumns_json TEXT NOT NULL, \n\trows INTEGER NOT NULL, \n\tCONSTRAINT pk_f1_hist_frame PRIMARY KEY (session_id, kind, driver), \n\tCONSTRAINT fk_f1_hist_frame_session_id_f1_hist_session FOREIGN KEY(session_id) REFERENCES f1_hist_session (session_id) ON DELETE CASCADE\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "session_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "kind",
+        "notnull": 1,
+        "pk": 2,
+        "strict": true,
+        "type": "VARCHAR(20)"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "driver",
+        "notnull": 1,
+        "pk": 3,
+        "strict": true,
+        "type": "VARCHAR(20)"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "columns_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "rows",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      }
+    ]
+  },
+  "f1_hist_lap": {
+    "foreign_key_list": [
+      {
+        "from": "session_id",
+        "id": 0,
+        "match": "NONE",
+        "on_delete": "CASCADE",
+        "on_update": "NO ACTION",
+        "seq": 0,
+        "strict": true,
+        "table": "f1_hist_session",
+        "to": "session_id"
+      }
+    ],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "session_id",
+            "seqno": 0,
+            "strict": true
+          },
+          {
+            "cid": 1,
+            "name": "row_idx",
+            "seqno": 1,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_f1_hist_lap_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "sqlite_autoindex_f1_hist_lap_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE f1_hist_lap (\n\tsession_id VARCHAR(200) NOT NULL, \n\trow_idx INTEGER NOT NULL, \n\textra_json TEXT, \n\tdriver VARCHAR, \n\tdriver_number INTEGER, \n\tteam VARCHAR, \n\tlap_number INTEGER, \n\tstint INTEGER, \n\tlap_time_s FLOAT, \n\tsector_1_s FLOAT, \n\tsector_2_s FLOAT, \n\tsector_3_s FLOAT, \n\tsector_4_s FLOAT, \n\tcompound VARCHAR, \n\ttyre_life INTEGER, \n\tis_personal_best BOOLEAN, \n\tis_deleted BOOLEAN, \n\tis_accurate BOOLEAN, \n\tdeleted_reason VARCHAR, \n\tis_valid BOOLEAN, \n\tpits BOOLEAN, \n\tCONSTRAINT pk_f1_hist_lap PRIMARY KEY (session_id, row_idx), \n\tCONSTRAINT fk_f1_hist_lap_session_id_f1_hist_session FOREIGN KEY(session_id) REFERENCES f1_hist_session (session_id) ON DELETE CASCADE\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "session_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "row_idx",
+        "notnull": 1,
+        "pk": 2,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "extra_json",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "driver",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "driver_number",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 5,
+        "dflt_value": null,
+        "name": "team",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR"
+      },
+      {
+        "cid": 6,
+        "dflt_value": null,
+        "name": "lap_number",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 7,
+        "dflt_value": null,
+        "name": "stint",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 8,
+        "dflt_value": null,
+        "name": "lap_time_s",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 9,
+        "dflt_value": null,
+        "name": "sector_1_s",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 10,
+        "dflt_value": null,
+        "name": "sector_2_s",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 11,
+        "dflt_value": null,
+        "name": "sector_3_s",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 12,
+        "dflt_value": null,
+        "name": "sector_4_s",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 13,
+        "dflt_value": null,
+        "name": "compound",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR"
+      },
+      {
+        "cid": 14,
+        "dflt_value": null,
+        "name": "tyre_life",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 15,
+        "dflt_value": null,
+        "name": "is_personal_best",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "BOOLEAN"
+      },
+      {
+        "cid": 16,
+        "dflt_value": null,
+        "name": "is_deleted",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "BOOLEAN"
+      },
+      {
+        "cid": 17,
+        "dflt_value": null,
+        "name": "is_accurate",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "BOOLEAN"
+      },
+      {
+        "cid": 18,
+        "dflt_value": null,
+        "name": "deleted_reason",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR"
+      },
+      {
+        "cid": 19,
+        "dflt_value": null,
+        "name": "is_valid",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "BOOLEAN"
+      },
+      {
+        "cid": 20,
+        "dflt_value": null,
+        "name": "pits",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "BOOLEAN"
+      }
+    ]
+  },
+  "f1_hist_position": {
+    "foreign_key_list": [
+      {
+        "from": "session_id",
+        "id": 0,
+        "match": "NONE",
+        "on_delete": "CASCADE",
+        "on_update": "NO ACTION",
+        "seq": 0,
+        "strict": true,
+        "table": "f1_hist_session",
+        "to": "session_id"
+      }
+    ],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "session_id",
+            "seqno": 0,
+            "strict": true
+          },
+          {
+            "cid": 3,
+            "name": "driver",
+            "seqno": 1,
+            "strict": true
+          },
+          {
+            "cid": 4,
+            "name": "lap_number",
+            "seqno": 2,
+            "strict": true
+          }
+        ],
+        "name": "ix_f1_hist_position_session_driver_lap",
+        "origin": "c",
+        "partial": 0,
+        "strict": true,
+        "unique": 0
+      },
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "session_id",
+            "seqno": 0,
+            "strict": true
+          },
+          {
+            "cid": 1,
+            "name": "row_idx",
+            "seqno": 1,
+            "strict": true
+          },
+          {
+            "cid": 3,
+            "name": "driver",
+            "seqno": 2,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_f1_hist_position_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "ix_f1_hist_position_session_driver_lap",
+        "sql": "CREATE INDEX ix_f1_hist_position_session_driver_lap ON f1_hist_position (session_id, driver, lap_number)",
+        "strict": true
+      },
+      {
+        "name": "sqlite_autoindex_f1_hist_position_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE f1_hist_position (\n\tsession_id VARCHAR(200) NOT NULL, \n\trow_idx INTEGER NOT NULL, \n\textra_json TEXT, \n\tdriver VARCHAR(20) NOT NULL, \n\tlap_number INTEGER, \n\tdistance_m FLOAT, \n\tsession_time_s FLOAT, \n\tx_m FLOAT, \n\ty_m FLOAT, \n\tz_m FLOAT, \n\tspeed_kph FLOAT, \n\tCONSTRAINT pk_f1_hist_position PRIMARY KEY (session_id, row_idx, driver), \n\tCONSTRAINT fk_f1_hist_position_session_id_f1_hist_session FOREIGN KEY(session_id) REFERENCES f1_hist_session (session_id) ON DELETE CASCADE\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "session_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "row_idx",
+        "notnull": 1,
+        "pk": 2,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "extra_json",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "driver",
+        "notnull": 1,
+        "pk": 3,
+        "strict": true,
+        "type": "VARCHAR(20)"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "lap_number",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 5,
+        "dflt_value": null,
+        "name": "distance_m",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 6,
+        "dflt_value": null,
+        "name": "session_time_s",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 7,
+        "dflt_value": null,
+        "name": "x_m",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 8,
+        "dflt_value": null,
+        "name": "y_m",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 9,
+        "dflt_value": null,
+        "name": "z_m",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 10,
+        "dflt_value": null,
+        "name": "speed_kph",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      }
+    ]
+  },
+  "f1_hist_session": {
+    "foreign_key_list": [],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 11,
+            "name": "file_hash",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "ix_f1_hist_session_file_hash",
+        "origin": "c",
+        "partial": 0,
+        "strict": true,
+        "unique": 0
+      },
+      {
+        "columns": [
+          {
+            "cid": 1,
+            "name": "status",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "ix_f1_hist_session_status",
+        "origin": "c",
+        "partial": 0,
+        "strict": true,
+        "unique": 0
+      },
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "session_id",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_f1_hist_session_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "ix_f1_hist_session_file_hash",
+        "sql": "CREATE INDEX ix_f1_hist_session_file_hash ON f1_hist_session (file_hash)",
+        "strict": true
+      },
+      {
+        "name": "ix_f1_hist_session_status",
+        "sql": "CREATE INDEX ix_f1_hist_session_status ON f1_hist_session (status)",
+        "strict": true
+      },
+      {
+        "name": "sqlite_autoindex_f1_hist_session_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE f1_hist_session (\n\tsession_id VARCHAR(200) NOT NULL, \n\tstatus VARCHAR(20) NOT NULL, \n\tprovider VARCHAR(40) NOT NULL, \n\tyear INTEGER, \n\tevent VARCHAR(200), \n\tsession_type VARCHAR(10), \n\tmanifest_json TEXT NOT NULL, \n\timported_at DATETIME NOT NULL, \n\tmetadata_json TEXT, \n\tsource_type VARCHAR(40), \n\tverification VARCHAR(20), \n\tfile_hash VARCHAR(64), \n\tCONSTRAINT pk_f1_hist_session PRIMARY KEY (session_id)\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "session_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "status",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(20)"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "provider",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "year",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "event",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 5,
+        "dflt_value": null,
+        "name": "session_type",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(10)"
+      },
+      {
+        "cid": 6,
+        "dflt_value": null,
+        "name": "manifest_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 7,
+        "dflt_value": null,
+        "name": "imported_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      },
+      {
+        "cid": 8,
+        "dflt_value": null,
+        "name": "metadata_json",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 9,
+        "dflt_value": null,
+        "name": "source_type",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 10,
+        "dflt_value": null,
+        "name": "verification",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(20)"
+      },
+      {
+        "cid": 11,
+        "dflt_value": null,
+        "name": "file_hash",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(64)"
+      }
+    ]
+  },
+  "f1_hist_telemetry": {
+    "foreign_key_list": [
+      {
+        "from": "session_id",
+        "id": 0,
+        "match": "NONE",
+        "on_delete": "CASCADE",
+        "on_update": "NO ACTION",
+        "seq": 0,
+        "strict": true,
+        "table": "f1_hist_session",
+        "to": "session_id"
+      }
+    ],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "session_id",
+            "seqno": 0,
+            "strict": true
+          },
+          {
+            "cid": 3,
+            "name": "driver",
+            "seqno": 1,
+            "strict": true
+          },
+          {
+            "cid": 4,
+            "name": "lap_number",
+            "seqno": 2,
+            "strict": true
+          }
+        ],
+        "name": "ix_f1_hist_telemetry_session_driver_lap",
+        "origin": "c",
+        "partial": 0,
+        "strict": true,
+        "unique": 0
+      },
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "session_id",
+            "seqno": 0,
+            "strict": true
+          },
+          {
+            "cid": 1,
+            "name": "row_idx",
+            "seqno": 1,
+            "strict": true
+          },
+          {
+            "cid": 3,
+            "name": "driver",
+            "seqno": 2,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_f1_hist_telemetry_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "ix_f1_hist_telemetry_session_driver_lap",
+        "sql": "CREATE INDEX ix_f1_hist_telemetry_session_driver_lap ON f1_hist_telemetry (session_id, driver, lap_number)",
+        "strict": true
+      },
+      {
+        "name": "sqlite_autoindex_f1_hist_telemetry_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE f1_hist_telemetry (\n\tsession_id VARCHAR(200) NOT NULL, \n\trow_idx INTEGER NOT NULL, \n\textra_json TEXT, \n\tdriver VARCHAR(20) NOT NULL, \n\tlap_number INTEGER, \n\tdistance_m FLOAT, \n\tsession_time_s FLOAT, \n\tspeed_kph FLOAT, \n\tthrottle_pct FLOAT, \n\tbrake_applied FLOAT, \n\tbrake_pct FLOAT, \n\tsteer_pct FLOAT, \n\tgear FLOAT, \n\trpm FLOAT, \n\tdrs FLOAT, \n\tCONSTRAINT pk_f1_hist_telemetry PRIMARY KEY (session_id, row_idx, driver), \n\tCONSTRAINT fk_f1_hist_telemetry_session_id_f1_hist_session FOREIGN KEY(session_id) REFERENCES f1_hist_session (session_id) ON DELETE CASCADE\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "session_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "row_idx",
+        "notnull": 1,
+        "pk": 2,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "extra_json",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "driver",
+        "notnull": 1,
+        "pk": 3,
+        "strict": true,
+        "type": "VARCHAR(20)"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "lap_number",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 5,
+        "dflt_value": null,
+        "name": "distance_m",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 6,
+        "dflt_value": null,
+        "name": "session_time_s",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 7,
+        "dflt_value": null,
+        "name": "speed_kph",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 8,
+        "dflt_value": null,
+        "name": "throttle_pct",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 9,
+        "dflt_value": null,
+        "name": "brake_applied",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 10,
+        "dflt_value": null,
+        "name": "brake_pct",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 11,
+        "dflt_value": null,
+        "name": "steer_pct",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 12,
+        "dflt_value": null,
+        "name": "gear",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 13,
+        "dflt_value": null,
+        "name": "rpm",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 14,
+        "dflt_value": null,
+        "name": "drs",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      }
+    ]
+  },
+  "f1_hist_weather": {
+    "foreign_key_list": [
+      {
+        "from": "session_id",
+        "id": 0,
+        "match": "NONE",
+        "on_delete": "CASCADE",
+        "on_update": "NO ACTION",
+        "seq": 0,
+        "strict": true,
+        "table": "f1_hist_session",
+        "to": "session_id"
+      }
+    ],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "session_id",
+            "seqno": 0,
+            "strict": true
+          },
+          {
+            "cid": 1,
+            "name": "row_idx",
+            "seqno": 1,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_f1_hist_weather_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "sqlite_autoindex_f1_hist_weather_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE f1_hist_weather (\n\tsession_id VARCHAR(200) NOT NULL, \n\trow_idx INTEGER NOT NULL, \n\textra_json TEXT, \n\ttime_s FLOAT, \n\tair_temp_c FLOAT, \n\ttrack_temp_c FLOAT, \n\thumidity_pct FLOAT, \n\twind_speed_ms FLOAT, \n\trainfall_mm FLOAT, \n\tpressure_hpa FLOAT, \n\tCONSTRAINT pk_f1_hist_weather PRIMARY KEY (session_id, row_idx), \n\tCONSTRAINT fk_f1_hist_weather_session_id_f1_hist_session FOREIGN KEY(session_id) REFERENCES f1_hist_session (session_id) ON DELETE CASCADE\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "session_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "row_idx",
+        "notnull": 1,
+        "pk": 2,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "extra_json",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "time_s",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "air_temp_c",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 5,
+        "dflt_value": null,
+        "name": "track_temp_c",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 6,
+        "dflt_value": null,
+        "name": "humidity_pct",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 7,
+        "dflt_value": null,
+        "name": "wind_speed_ms",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 8,
+        "dflt_value": null,
+        "name": "rainfall_mm",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 9,
+        "dflt_value": null,
+        "name": "pressure_hpa",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      }
+    ]
+  },
+  "f1_import_job": {
+    "foreign_key_list": [],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 6,
+            "name": "dedupe_key",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "ix_f1_import_job_dedupe_key",
+        "origin": "c",
+        "partial": 0,
+        "strict": true,
+        "unique": 0
+      },
+      {
+        "columns": [
+          {
+            "cid": 1,
+            "name": "state",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "ix_f1_import_job_state",
+        "origin": "c",
+        "partial": 0,
+        "strict": true,
+        "unique": 0
+      },
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "import_id",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_f1_import_job_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "ix_f1_import_job_dedupe_key",
+        "sql": "CREATE INDEX ix_f1_import_job_dedupe_key ON f1_import_job (dedupe_key)",
+        "strict": true
+      },
+      {
+        "name": "ix_f1_import_job_state",
+        "sql": "CREATE INDEX ix_f1_import_job_state ON f1_import_job (state)",
+        "strict": true
+      },
+      {
+        "name": "sqlite_autoindex_f1_import_job_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE f1_import_job (\n\timport_id VARCHAR(40) NOT NULL, \n\tstate VARCHAR(20) NOT NULL, \n\tdetail TEXT NOT NULL, \n\terror TEXT, \n\terror_code VARCHAR(40), \n\trequest_json TEXT NOT NULL, \n\tdedupe_key VARCHAR(300) NOT NULL, \n\tsession_id VARCHAR(200), \n\tattempts INTEGER NOT NULL, \n\tcancel_requested BOOLEAN NOT NULL, \n\tretry_of VARCHAR(40), \n\tcreated_at DATETIME NOT NULL, \n\tupdated_at DATETIME NOT NULL, \n\tfinished_at DATETIME, \n\tCONSTRAINT pk_f1_import_job PRIMARY KEY (import_id)\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "import_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "state",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(20)"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "detail",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "error",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "error_code",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 5,
+        "dflt_value": null,
+        "name": "request_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 6,
+        "dflt_value": null,
+        "name": "dedupe_key",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(300)"
+      },
+      {
+        "cid": 7,
+        "dflt_value": null,
+        "name": "session_id",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 8,
+        "dflt_value": null,
+        "name": "attempts",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 9,
+        "dflt_value": null,
+        "name": "cancel_requested",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "BOOLEAN"
+      },
+      {
+        "cid": 10,
+        "dflt_value": null,
+        "name": "retry_of",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 11,
+        "dflt_value": null,
+        "name": "created_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      },
+      {
+        "cid": 12,
+        "dflt_value": null,
+        "name": "updated_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      },
+      {
+        "cid": 13,
+        "dflt_value": null,
+        "name": "finished_at",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      }
+    ]
+  },
+  "ww_bill_reconciliation": {
+    "foreign_key_list": [],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 2,
+            "name": "import_id",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "ix_ww_bill_reconciliation_import_id",
+        "origin": "c",
+        "partial": 0,
+        "strict": true,
+        "unique": 0
+      },
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "reconciliation_id",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_ww_bill_reconciliation_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "ix_ww_bill_reconciliation_import_id",
+        "sql": "CREATE INDEX ix_ww_bill_reconciliation_import_id ON ww_bill_reconciliation (import_id)",
+        "strict": true
+      },
+      {
+        "name": "sqlite_autoindex_ww_bill_reconciliation_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE ww_bill_reconciliation (\n\treconciliation_id VARCHAR(40) NOT NULL, \n\tcreated_at DATETIME NOT NULL, \n\timport_id VARCHAR(40) NOT NULL, \n\ttariff_id VARCHAR(60) NOT NULL, \n\tperiod_start VARCHAR(10) NOT NULL, \n\tperiod_end VARCHAR(10) NOT NULL, \n\tbilled_kwh FLOAT NOT NULL, \n\tbilled_amount FLOAT NOT NULL, \n\tcomputed_kwh FLOAT NOT NULL, \n\tcomputed_amount FLOAT NOT NULL, \n\tcoverage FLOAT NOT NULL, \n\tpassed INTEGER NOT NULL, \n\tresult_json TEXT NOT NULL, \n\tCONSTRAINT pk_ww_bill_reconciliation PRIMARY KEY (reconciliation_id)\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "reconciliation_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "created_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "import_id",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "tariff_id",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(60)"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "period_start",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(10)"
+      },
+      {
+        "cid": 5,
+        "dflt_value": null,
+        "name": "period_end",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(10)"
+      },
+      {
+        "cid": 6,
+        "dflt_value": null,
+        "name": "billed_kwh",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 7,
+        "dflt_value": null,
+        "name": "billed_amount",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 8,
+        "dflt_value": null,
+        "name": "computed_kwh",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 9,
+        "dflt_value": null,
+        "name": "computed_amount",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 10,
+        "dflt_value": null,
+        "name": "coverage",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 11,
+        "dflt_value": null,
+        "name": "passed",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 12,
+        "dflt_value": null,
+        "name": "result_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      }
+    ]
+  },
+  "ww_household": {
+    "foreign_key_list": [],
+    "index_list": [],
+    "index_sql": [],
+    "sql": "CREATE TABLE ww_household (\n\tid INTEGER NOT NULL, \n\tsettings_json TEXT NOT NULL, \n\tsource VARCHAR(40) NOT NULL, \n\tupdated_at DATETIME NOT NULL, \n\tCONSTRAINT pk_ww_household PRIMARY KEY (id)\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "settings_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "source",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "updated_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      }
+    ]
+  },
+  "ww_meter_import": {
+    "foreign_key_list": [],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 14,
+            "name": "content_sha256",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "ix_ww_meter_import_content_sha256",
+        "origin": "c",
+        "partial": 0,
+        "strict": true,
+        "unique": 0
+      },
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "import_id",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_ww_meter_import_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "ix_ww_meter_import_content_sha256",
+        "sql": "CREATE INDEX ix_ww_meter_import_content_sha256 ON ww_meter_import (content_sha256)",
+        "strict": true
+      },
+      {
+        "name": "sqlite_autoindex_ww_meter_import_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE ww_meter_import (\n        import_id VARCHAR(40) NOT NULL, file_name VARCHAR(300) NOT NULL, imported_at DATETIME NOT NULL, source VARCHAR(120) NOT NULL,\n        timezone VARCHAR(60) NOT NULL, reading_kind VARCHAR(20) NOT NULL, unit VARCHAR(10) NOT NULL, interval_minutes FLOAT,\n        resample_minutes FLOAT, first_ts_utc VARCHAR(40), last_ts_utc VARCHAR(40), rows_total INTEGER NOT NULL,\n        rows_used INTEGER NOT NULL, rows_skipped INTEGER NOT NULL, content_sha256 VARCHAR(64) NOT NULL, options_json TEXT NOT NULL,\n        warnings_json TEXT NOT NULL, row_log_json TEXT NOT NULL, gaps_json TEXT NOT NULL, provenance VARCHAR(20) NOT NULL DEFAULT 'unknown', total_import_kwh REAL, total_export_kwh REAL,\n        CONSTRAINT pk_ww_meter_import PRIMARY KEY (import_id))",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "import_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "file_name",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(300)"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "imported_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "source",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(120)"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "timezone",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(60)"
+      },
+      {
+        "cid": 5,
+        "dflt_value": null,
+        "name": "reading_kind",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(20)"
+      },
+      {
+        "cid": 6,
+        "dflt_value": null,
+        "name": "unit",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(10)"
+      },
+      {
+        "cid": 7,
+        "dflt_value": null,
+        "name": "interval_minutes",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 8,
+        "dflt_value": null,
+        "name": "resample_minutes",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 9,
+        "dflt_value": null,
+        "name": "first_ts_utc",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 10,
+        "dflt_value": null,
+        "name": "last_ts_utc",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 11,
+        "dflt_value": null,
+        "name": "rows_total",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 12,
+        "dflt_value": null,
+        "name": "rows_used",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 13,
+        "dflt_value": null,
+        "name": "rows_skipped",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 14,
+        "dflt_value": null,
+        "name": "content_sha256",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(64)"
+      },
+      {
+        "cid": 15,
+        "dflt_value": null,
+        "name": "options_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 16,
+        "dflt_value": null,
+        "name": "warnings_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 17,
+        "dflt_value": null,
+        "name": "row_log_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 18,
+        "dflt_value": null,
+        "name": "gaps_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 19,
+        "dflt_value": "'unknown'",
+        "name": "provenance",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(20)"
+      },
+      {
+        "cid": 20,
+        "dflt_value": null,
+        "name": "total_import_kwh",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "REAL"
+      },
+      {
+        "cid": 21,
+        "dflt_value": null,
+        "name": "total_export_kwh",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "REAL"
+      }
+    ]
+  },
+  "ww_meter_reading": {
+    "foreign_key_list": [
+      {
+        "from": "import_id",
+        "id": 0,
+        "match": "NONE",
+        "on_delete": "CASCADE",
+        "on_update": "NO ACTION",
+        "seq": 0,
+        "strict": true,
+        "table": "ww_meter_import",
+        "to": "import_id"
+      }
+    ],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "import_id",
+            "seqno": 0,
+            "strict": true
+          },
+          {
+            "cid": 2,
+            "name": "ts_utc",
+            "seqno": 1,
+            "strict": true
+          }
+        ],
+        "name": "ix_ww_meter_reading_import_ts",
+        "origin": "c",
+        "partial": 0,
+        "strict": true,
+        "unique": 0
+      },
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "import_id",
+            "seqno": 0,
+            "strict": true
+          },
+          {
+            "cid": 1,
+            "name": "seq",
+            "seqno": 1,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_ww_meter_reading_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "ix_ww_meter_reading_import_ts",
+        "sql": "CREATE INDEX ix_ww_meter_reading_import_ts ON ww_meter_reading (import_id, ts_utc)",
+        "strict": true
+      },
+      {
+        "name": "sqlite_autoindex_ww_meter_reading_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE ww_meter_reading (\n        import_id VARCHAR(40) NOT NULL, seq INTEGER NOT NULL, ts_utc VARCHAR(40) NOT NULL, original_ts VARCHAR(80),\n        source_row INTEGER, interval_minutes FLOAT NOT NULL, power_kw FLOAT NOT NULL, energy_kwh FLOAT NOT NULL, flags VARCHAR(200), export_kwh REAL NOT NULL DEFAULT 0, export_kw REAL NOT NULL DEFAULT 0,\n        CONSTRAINT pk_ww_meter_reading PRIMARY KEY (import_id, seq),\n        CONSTRAINT fk_ww_meter_reading_import_id_ww_meter_import FOREIGN KEY(import_id)\n            REFERENCES ww_meter_import (import_id) ON DELETE CASCADE)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "import_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "seq",
+        "notnull": 1,
+        "pk": 2,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "ts_utc",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "original_ts",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(80)"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "source_row",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 5,
+        "dflt_value": null,
+        "name": "interval_minutes",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 6,
+        "dflt_value": null,
+        "name": "power_kw",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 7,
+        "dflt_value": null,
+        "name": "energy_kwh",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "FLOAT"
+      },
+      {
+        "cid": 8,
+        "dflt_value": null,
+        "name": "flags",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(200)"
+      },
+      {
+        "cid": 9,
+        "dflt_value": "0",
+        "name": "export_kwh",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "REAL"
+      },
+      {
+        "cid": 10,
+        "dflt_value": "0",
+        "name": "export_kw",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "REAL"
+      }
+    ]
+  },
+  "ww_source_evidence": {
+    "foreign_key_list": [],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 8,
+            "name": "sha256",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "ix_ww_source_evidence_sha256",
+        "origin": "c",
+        "partial": 0,
+        "strict": true,
+        "unique": 0
+      },
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "evidence_id",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_ww_source_evidence_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "ix_ww_source_evidence_sha256",
+        "sql": "CREATE INDEX ix_ww_source_evidence_sha256 ON ww_source_evidence (sha256)",
+        "strict": true
+      },
+      {
+        "name": "sqlite_autoindex_ww_source_evidence_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE ww_source_evidence (\n\tevidence_id VARCHAR(40) NOT NULL, \n\tkind VARCHAR(20) NOT NULL, \n\turl VARCHAR(500), \n\tfinal_url VARCHAR(500), \n\thttp_status INTEGER, \n\tcontent_type VARCHAR(120), \n\tfile_name VARCHAR(300), \n\tsize_bytes INTEGER NOT NULL, \n\tsha256 VARCHAR(64) NOT NULL, \n\tretrieved_at DATETIME NOT NULL, \n\tcontent BLOB NOT NULL, \n\tCONSTRAINT pk_ww_source_evidence PRIMARY KEY (evidence_id)\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "evidence_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(40)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "kind",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(20)"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "url",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(500)"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "final_url",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(500)"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "http_status",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 5,
+        "dflt_value": null,
+        "name": "content_type",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(120)"
+      },
+      {
+        "cid": 6,
+        "dflt_value": null,
+        "name": "file_name",
+        "notnull": 0,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(300)"
+      },
+      {
+        "cid": 7,
+        "dflt_value": null,
+        "name": "size_bytes",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 8,
+        "dflt_value": null,
+        "name": "sha256",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(64)"
+      },
+      {
+        "cid": 9,
+        "dflt_value": null,
+        "name": "retrieved_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      },
+      {
+        "cid": 10,
+        "dflt_value": null,
+        "name": "content",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "BLOB"
+      }
+    ]
+  },
+  "ww_tariff": {
+    "foreign_key_list": [],
+    "index_list": [
+      {
+        "columns": [
+          {
+            "cid": 0,
+            "name": "tariff_id",
+            "seqno": 0,
+            "strict": true
+          }
+        ],
+        "name": "sqlite_autoindex_ww_tariff_1",
+        "origin": "pk",
+        "partial": 0,
+        "strict": true,
+        "unique": 1
+      }
+    ],
+    "index_sql": [
+      {
+        "name": "sqlite_autoindex_ww_tariff_1",
+        "sql": null,
+        "strict": true
+      }
+    ],
+    "sql": "CREATE TABLE ww_tariff (\n\ttariff_id VARCHAR(60) NOT NULL, \n\tname VARCHAR(80) NOT NULL, \n\tposition INTEGER NOT NULL, \n\tdata_json TEXT NOT NULL, \n\tcreated_at DATETIME NOT NULL, \n\tupdated_at DATETIME NOT NULL, \n\tCONSTRAINT pk_ww_tariff PRIMARY KEY (tariff_id)\n)",
+    "table_info": [
+      {
+        "cid": 0,
+        "dflt_value": null,
+        "name": "tariff_id",
+        "notnull": 1,
+        "pk": 1,
+        "strict": true,
+        "type": "VARCHAR(60)"
+      },
+      {
+        "cid": 1,
+        "dflt_value": null,
+        "name": "name",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "VARCHAR(80)"
+      },
+      {
+        "cid": 2,
+        "dflt_value": null,
+        "name": "position",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "INTEGER"
+      },
+      {
+        "cid": 3,
+        "dflt_value": null,
+        "name": "data_json",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "TEXT"
+      },
+      {
+        "cid": 4,
+        "dflt_value": null,
+        "name": "created_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      },
+      {
+        "cid": 5,
+        "dflt_value": null,
+        "name": "updated_at",
+        "notnull": 1,
+        "pk": 0,
+        "strict": true,
+        "type": "DATETIME"
+      }
+    ]
+  }
+}

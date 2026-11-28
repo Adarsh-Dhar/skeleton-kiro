@@ -1,4 +1,4 @@
-/* F1 SETUP LAB: Setup Lab views (dashboard, new experiment, telemetry import, experiment tabs).
+/* F1 SETUP LAB: Setup Lab views (dashboard, new experiment, experiment tabs).
    Classic script: shares one global scope with app.js, which defines esc, fmt, $, view, META, ApiError, api, toast,
    errorsBox, setNav, setLed, downsample and the router. Loaded before app.js. */
 let pollTimer = null;
@@ -7,32 +7,45 @@ const statusChip = (s) => `<span class="chip ${esc(s)}">${esc(s.replaceAll('_', 
 const progress = (c, t, cls = '') => `<div class="progress ${cls}"><i style="width:${t ? (100 * c) / t : 0}%"></i></div>`;
 const label = (n) => (META?.factors[n]?.label) || n;
 const flabel = (d, n) => d.factors.find((f) => f.name === n)?.label || label(n);
+const MODE_LABELS = { synthetic: 'SYNTHETIC', speed_dreams: 'SPEED DREAMS SIMULATION' };
 function setBanner(mode) {
-  const b = $('#banner'); if (!b || !META.notices) return;
+  const b = $('#banner'); if (!b || !META?.notices) return;
   b.textContent = META.notices[mode] || META.notices.synthetic;
+}
+/* Fixed-header provenance of the selected experiment: label chip plus its notice in the banner. Both are cleared before an
+   experiment loads, so the previous experiment's label and notice never remain visible. */
+function clearProvenance() {
+  const h = $('#header-label'), b = $('#banner');
+  if (h) { h.hidden = true; h.textContent = ''; h.className = 'chip'; }
+  if (b) b.textContent = '';
+}
+function setProvenance(d) {
+  const h = $('#header-label'), b = $('#banner');
+  if (!h || !b || !META?.notices) return;
+  h.textContent = d.source_label || MODE_LABELS[d.mode] || '';
+  h.className = `chip ${d.mode === 'speed_dreams' ? 'speed_dreams' : 'synthetic'}`;
+  h.hidden = !h.textContent;
+  b.textContent = d.notice || META.notices[d.mode] || '';
 }
 const unit = (n) => (META?.factors[n]?.unit) || '';
 const isActive = (d) => ['running', 'queued'].includes(d.status) || d.counts.running > 0 || d.counts.queued > 0 && d.status === 'running';
 
 
 
-const TABS = [['design', 'Setup design'], ['runs', 'Run monitor'], ['telemetry', 'Telemetry'], ['analysis', 'Analysis'], ['optimise', 'Optimisation'], ['report', 'Report']];
+const TABS = [['design', 'Setup design'], ['runs', 'Run monitor'], ['analysis', 'Analysis'], ['optimise', 'Optimisation'], ['report', 'Report']];
 
 /* Where the completed runs of this experiment came from: the backend's source_label and source_counts (never assumed synthetic). */
 function sourceBadge(d) {
-  const label = d.source_label || 'SYNTHETIC';
-  const cls = label === 'SYNTHETIC' ? 'synthetic' : label === 'IMPORTED TELEMETRY' ? 'imported' : 'mixed';
-  const c = d.source_counts || { synthetic: 0, imported: 0 };
+  const label = d.source_label || MODE_LABELS[d.mode] || '';
+  const cls = d.mode === 'speed_dreams' ? 'speed_dreams' : 'synthetic';
+  const n = (d.source_counts || {})[d.mode] || 0;
   return `<span class="chip ${cls}" id="source-label" title="provenance of the completed runs">${esc(label)}</span>
-    <span class="mono dim" id="source-counts">${c.synthetic} synthetic &middot; ${c.imported} imported (completed runs)</span>`;
+    <span class="mono dim" id="source-counts">${n} ${esc(label.toLowerCase())} (completed runs)</span>`;
 }
 function expHeader(d, tab) {
-  setBanner(d.mode);
-  const done = d.counts.completed + d.counts.failed + d.counts.cancelled;
-  const importedNote = d.source_label && d.source_label !== 'SYNTHETIC' && d.notice
-    ? `<div class="note info" id="source-notice">${esc(d.notice)}</div>` : '';
+  setProvenance(d);
   return `<div class="row"><div><h1>${esc(d.name)}</h1><p class="sub">${esc(d.hypothesis || 'No hypothesis stated')}</p></div><div class="spacer"></div>
-    <div>${sourceBadge(d)} ${statusChip(d.status)}</div></div>${importedNote}
+    <div>${sourceBadge(d)} ${statusChip(d.status)}</div></div>
     <div class="row"><div style="flex:1">${progress(d.counts.completed, d.runs_total)}</div><span class="mono dim">${d.counts.completed}/${d.runs_total} runs complete &middot; budget ${d.runs_total}/${d.run_budget}</span></div>
     <div class="tabs">${TABS.map(([k, n]) => `<a href="#/e/${esc(d.id)}/${k}" class="${k === tab ? 'on' : ''}">${n}</a>`).join('')}</div>`;
 }
@@ -194,12 +207,11 @@ async function viewRuns(id) {
       ${d.runs.map((r) => `<tr><td class="mono">${r.order + 1}</td><td>${statusChip(r.status)}${r.status === 'running' ? ' <i class="led run"></i>' : ''}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)}</td>`).join('')}
       <td class="num">${r.outcomes.lap_time !== undefined ? fmt(r.outcomes.lap_time, 3) : ''}</td><td class="num">${r.outcomes['stability'] !== undefined ? fmt(r.outcomes['stability'], 1) : ''}</td>
       <td>${r.feasible === true ? '<span class="good">yes</span>' : r.feasible === false ? '<span class="badc">NO</span>' : ''}</td><td class="num">${r.attempts}</td>
-      <td>${r.imported ? '<span class="chip imported">imported</span>' : r.status === 'completed' ? '<span class="chip synthetic">synthetic</span>' : ''}${r.iteration ? ` <span class="chip model">opt ${r.iteration}</span>` : ''}</td>
-      <td>${r.error ? `<span class="badc" title="${esc(r.error)}">${esc(r.error.slice(0, 60))}</span>` : r.status === 'queued' ? `<button class="btn small" data-imp="${esc(r.run_id)}" data-n="${r.order + 1}">Import telemetry</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+      <td>${r.status === 'completed' ? '<span class="chip synthetic">synthetic</span>' : ''}${r.iteration ? ` <span class="chip model">opt ${r.iteration}</span>` : ''}</td>
+      <td>${r.error ? `<span class="badc" title="${esc(r.error)}">${esc(r.error.slice(0, 60))}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
     $('#run')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/execute`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
     $('#cancel')?.addEventListener('click', async () => { await api('POST', `/api/experiments/${id}/cancel`); draw(); });
     $('#retry')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/retry`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
-    document.querySelectorAll('[data-imp]').forEach((b) => b.addEventListener('click', () => importModal(id, b.dataset.imp, b.dataset.n, draw)));
     return d;
   };
   const d = await draw();
@@ -207,73 +219,6 @@ async function viewRuns(id) {
   return d;
 }
 function setLedFor(d) { setLed(d.counts.running > 0 ? 'run' : 'ok', d.counts.running > 0 ? `running ${d.counts.running}` : 'online'); }
-
-/* --------------------------------------------------------------- telemetry */
-function importPanelHtml(prefix = '') {
-  return `<div class="panel"><h2>Import recorded telemetry (CSV)</h2><p class="hint">Columns: <code>${META.telemetry_columns.join(', ')}</code>. Sector times are required; <code>lap_time</code> defaults to the sector sum.</p>
-    <div class="row"><input type="file" id="${prefix}file" accept=".csv,text/csv" style="width:auto"><select id="${prefix}unit" style="width:auto"><option value="s">times in seconds</option><option value="ms">times in milliseconds</option></select>
-    <button class="btn small" id="${prefix}demo1">Load demo (s)</button><button class="btn small" id="${prefix}demo2">Load demo (ms)</button></div>
-    <div class="field" style="margin-top:10px"><textarea id="${prefix}csv" placeholder="lap,sector_1,sector_2,sector_3,..."></textarea></div><div id="${prefix}perr"></div>
-    <div class="row"><button class="btn primary" id="${prefix}prev">Preview &amp; validate</button><span id="${prefix}extra"></span></div></div><div id="${prefix}out"></div>`;
-}
-function previewHtml(p) {
-  const s = p.summary;
-  return `${p.errors.length ? `<div class="note"><b>${p.errors.length} problem(s)</b><ul class="warnlist">${p.errors.slice(0, 8).map((e) => `<li>${esc(e)}</li>`).join('')}</ul>Rows with problems are skipped.</div>` : ''}
-    ${s ? `<div class="kpis"><div class="kpi"><b>${s.laps}</b><span>laps</span></div><div class="kpi good"><b>${fmt(s.best_lap, 3)}</b><span>best lap (s)</span></div><div class="kpi"><b>${fmt(s.mean_lap, 3)}</b><span>mean lap (s)</span></div>
-    <div class="kpi ${s.outlier_laps.length ? 'bad' : ''}"><b>${s.outlier_laps.length}</b><span>flagged laps</span></div></div>${s.unit_converted ? '<div class="note info">Times were converted from milliseconds to seconds by TRIALFORGE (raw values kept).</div>' : ''}
-    <div class="grid g2"><div class="panel"><h2>Sector times</h2>${Charts.sectors({ laps: p.laps })}</div><div class="panel"><h2>Lap time</h2>${Charts.lines({ series: [{ name: 'lap time (s)', color: '#e10600', pts: p.laps.map((l) => ({ x: l.lap, y: l.lap_time, flag: l.outlier })) }], xLabel: 'lap', yLabel: 'seconds' })}</div></div>${lapTable(p.laps)}` : ''}`;
-}
-const lapTable = (laps) => `<div class="panel"><h2>Laps</h2><div style="overflow:auto;max-height:380px"><table><thead><tr><th>Lap</th><th class="num">S1</th><th class="num">S2</th><th class="num">S3</th><th class="num">Lap time</th><th>Quality</th></tr></thead><tbody>
-  ${laps.map((l) => `<tr class="${l.outlier ? 'outlier' : ''}"><td class="mono">${l.lap}</td><td class="num">${fmt(l.sector_1, 3)}</td><td class="num">${fmt(l.sector_2, 3)}</td><td class="num">${fmt(l.sector_3, 3)}</td><td class="num"><b>${fmt(l.lap_time, 3)}</b></td>
-  <td>${Object.entries(l.flags || {}).map(([m, f]) => `<span class="tag">${esc(m)}: ${esc(f.join(', '))}</span>`).join('')}</td></tr>`).join('')}</tbody></table></div></div>`;
-function bindImport(prefix, onPreview) {
-  const g = (s) => $(`#${prefix}${s}`);
-  const load = async (path) => { g('csv').value = await (await fetch(path)).text(); };
-  g('file').addEventListener('change', async (e) => { const f = e.target.files[0]; if (f) { g('csv').value = await f.text(); g('csv').dataset.name = f.name; } });
-  g('demo1').addEventListener('click', () => load('/api/demo/telemetry.csv').then(() => (g('unit').value = 's')));
-  g('demo2').addEventListener('click', () => load('/api/demo/telemetry_ms.csv').then(() => (g('unit').value = 'ms')));
-  g('prev').addEventListener('click', async () => {
-    g('perr').innerHTML = '';
-    try { const p = await api('POST', '/api/telemetry/preview', { csv: g('csv').value, time_unit: g('unit').value }); g('out').innerHTML = previewHtml(p); onPreview?.(p); } catch (e) { g('perr').innerHTML = errorsBox(e); }
-  });
-  return { csv: () => g('csv').value, unit: () => g('unit').value, name: () => g('csv').dataset.name || 'telemetry.csv' };
-}
-async function viewTelemetryStandalone() {
-  view().innerHTML = `<h1>Telemetry import</h1><p class="sub">Inspect recorded lap and sector data: validation, unit conversion and outlier flagging run through TRIALFORGE. Nothing is stored until you attach it to a run.</p>${importPanelHtml('s-')}`;
-  bindImport('s-');
-}
-async function viewExpTelemetry(id) {
-  const d = await api('GET', `/api/experiments/${id}`);
-  const tel = await api('GET', `/api/experiments/${id}/telemetry`);
-  const queued = d.runs.filter((r) => r.status === 'queued');
-  view().innerHTML = expHeader(d, 'telemetry') + `<div class="grid g21"><div><div class="panel"><h2>Run telemetry</h2>${tel.length ? `<div class="row"><select id="runsel" style="max-width:420px">${tel.map((t) => `<option value="${esc(t.run_id)}">Run ${t.order + 1} &middot; ${t.status} &middot; ${t.synthetic ? 'synthetic' : 'imported'}</option>`).join('')}</select></div><div id="tel"></div>` : '<div class="empty">No telemetry yet. Execute runs or import a CSV.</div>'}</div></div>
-    <div>${importPanelHtml('x-')}</div></div>`;
-  if (tel.length) {
-    const show = () => {
-      const t = tel.find((x) => x.run_id === $('#runsel').value);
-      $('#tel').innerHTML = `<div class="row"><span class="chip ${t.synthetic ? 'synthetic' : 'imported'}">${t.synthetic ? 'synthetic' : 'imported'}</span><span class="dim mono">${esc(t.source)}</span></div><div class="mono dim" style="margin:6px 0">${Object.entries(t.configuration).map(([k, v]) => `${esc(k)}=${fmt(v, 2)}`).join(' &middot; ')}</div>
-        ${Charts.sectors({ laps: t.laps })}${lapTable(t.laps)}`;
-    };
-    $('#runsel').addEventListener('change', show); show();
-  }
-  const imp = bindImport('x-', null);
-  $('#x-extra').innerHTML = queued.length ? `<select id="x-run" style="width:auto">${queued.map((r) => `<option value="${esc(r.run_id)}">attach to run ${r.order + 1}</option>`).join('')}</select> <button class="btn" id="x-attach">Attach to run</button>` : '<span class="dim">Attach is available for queued runs.</span>';
-  $('#x-attach')?.addEventListener('click', async () => {
-    try { const r = await api('POST', `/api/experiments/${id}/runs/${$('#x-run').value}/telemetry`, { csv: imp.csv(), time_unit: imp.unit(), filename: imp.name() }); toast('Telemetry attached; run completed', true); if (r.row_errors.length) toast(`${r.row_errors.length} row(s) skipped`); viewExpTelemetry(id); }
-    catch (e) { $('#x-perr').innerHTML = errorsBox(e); }
-  });
-}
-function importModal(id, runId, n, done) {
-  const bg = document.createElement('div'); bg.className = 'modal-bg';
-  bg.innerHTML = `<div class="modal"><h2>Import telemetry for run ${esc(n)}</h2>${importPanelHtml('m-')}<div class="row"><button class="btn" id="m-close">Close</button><button class="btn primary" id="m-attach">Attach to run ${esc(n)}</button></div></div>`;
-  document.body.appendChild(bg);
-  const imp = bindImport('m-', null);
-  $('#m-close').onclick = () => bg.remove();
-  $('#m-attach').onclick = async () => {
-    try { await api('POST', `/api/experiments/${id}/runs/${runId}/telemetry`, { csv: imp.csv(), time_unit: imp.unit(), filename: imp.name() }); bg.remove(); toast('Telemetry attached', true); done(); }
-    catch (e) { $('#m-perr').innerHTML = errorsBox(e); }
-  };
-}
 
 /* ---------------------------------------------------------------- analysis */
 /** Collapse the many 'term X is aliased ...' warnings into one readable note. */
@@ -400,120 +345,4 @@ async function viewReport(id) {
       <div class="grid g3"><div class="kpi"><b>${rep.completed_runs}/${rep.planned_runs}</b><span>runs completed</span></div><div class="kpi ${rep.failed_runs ? 'bad' : ''}"><b>${rep.failed_runs}</b><span>failed runs</span></div><div class="kpi"><b>${rep.constraint_violations.length}</b><span>constraint violations</span></div></div>
       <div class="panel"><h2>Limitations</h2><ul class="warnlist">${rep.limitations.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
   } catch (e) { $('#rep').innerHTML = errorsBox(e); }
-}
-
-/* ------------------------------------------------------------------ Setup_Link (Req 13.10, 14.1, 15.2-15.4, 15.9, 15.10)
-   Sends selected imported measurements to an experiment. Opened from #/setup-link/{session_id}. The pure helpers below
-   (no DOM) are exported on SetupLinkUI for tests. */
-const SETUP_LINK_METRIC_LABELS = { lap_time: 'Lap time', sector_1: 'Sector 1', sector_2: 'Sector 2', sector_3: 'Sector 3', top_speed: 'Top speed' };
-/* Provenance badge of the session: the shared HistAnalysis helper (chip class external/imported/synthetic). */
-const setupLinkBadge = (s) => (typeof HistAnalysis !== 'undefined' ? HistAnalysis.provenanceBadge(s)
-  : `<span class="chip external provenance-badge">${esc((s && s.provenance_status) || 'PROVENANCE UNKNOWN')}</span>`);
-/* Metric checkboxes: an unavailable metric is disabled and never selectable. */
-function setupLinkMetricsHtml(metrics, selected) {
-  return (metrics || []).map((m) => {
-    const ok = m.available !== false, on = ok && (selected || []).includes(m.metric);
-    return `<label class="check${ok ? '' : ' dim'}"><input type="checkbox" name="sl-metric" value="${esc(m.metric)}"${ok ? '' : ' disabled'}${on ? ' checked' : ''}> ${esc(SETUP_LINK_METRIC_LABELS[m.metric] || m.metric)}`
-      + ` <span class="mono dim">${esc(m.unit || '')}</span>${ok ? '' : ' <em class="unavailable">unavailable for this selection</em>'}</label>`;
-  }).join('');
-}
-/* One row per experiment factor: a value and a verified/unverified statement. */
-function setupLinkFactorsHtml(factors, values) {
-  values = values || {};
-  return `<table><thead><tr><th>Factor</th><th class="num">Value</th><th>Setup statement</th><th></th></tr></thead><tbody>${factors.map((f) => {
-    const v = values[f.name] || {};
-    return `<tr data-factor="${esc(f.name)}"><td>${esc(f.label || f.name)}${f.unit ? ` <span class="dim mono">${esc(f.unit)}</span>` : ''}</td>`
-      + `<td class="num"><input type="text" class="sl-value" inputmode="decimal" value="${esc(v.value ?? '')}"></td>`
-      + `<td><select class="sl-verified"><option value=""${v.verified == null ? ' selected' : ''}>Select&hellip;</option><option value="true"${v.verified === true ? ' selected' : ''}>Verified</option>`
-      + `<option value="false"${v.verified === false ? ' selected' : ''}>Unverified</option></select></td><td class="sl-ferr badc"></td></tr>`;
-  }).join('')}</tbody></table>`;
-}
-/* Factors that lack a value or a verified/unverified statement: one error per factor. */
-function setupLinkMissingFactors(factors, values) {
-  return factors.filter((f) => {
-    const v = (values || {})[f.name] || {};
-    return v.value == null || String(v.value).trim() === '' || typeof v.verified !== 'boolean';
-  }).map((f) => f.name);
-}
-/* Success message and the link to the analysis view of the target experiment. */
-function setupLinkSuccessHtml(r) {
-  return `<div class="note ok" id="sl-success" role="status"><b>${esc(r.measurements_created)} measurement${r.measurements_created === 1 ? '' : 's'} created</b> in experiment <span class="mono">${esc(r.experiment_id)}</span>`
-    + `${r.verified ? '' : ' (unverified setup: kept but excluded from analysis and training)'}. <a id="sl-analysis-link" href="#/e/${encodeURIComponent(r.experiment_id)}/analysis">Open the analysis view</a></div>`;
-}
-/* Failure: the reason is shown and nothing is cleared, so the user's entries stay in the form. */
-const setupLinkFailureHtml = (e) => `<div class="errors" id="sl-failure" role="alert"><b>Nothing was sent. Your entries are kept.</b>${errorsBox(e)}</div>`;
-const SetupLinkUI = { setupLinkMetricsHtml, setupLinkFactorsHtml, setupLinkMissingFactors, setupLinkSuccessHtml, setupLinkFailureHtml, setupLinkBadge };
-if (typeof module !== 'undefined' && module.exports) module.exports = SetupLinkUI;
-
-async function viewSetupLink(sid) {
-  const base = `/api/historical/sessions/${encodeURIComponent(sid)}`;
-  view().innerHTML = '<div class="dim">Loading&hellip;</div>';
-  const [session, drivers, exps] = await Promise.all([api('GET', base), api('GET', `${base}/drivers`), api('GET', '/api/experiments')]);
-  const st = { driver: '', laps: [], allLaps: [], metrics: [], metricList: [], target: exps[0] ? exps[0].id : '__new__', factors: [], values: {} };
-  const sel = (id) => $(id);
-  view().innerHTML = `<div class="row"><div><h1>Use telemetry in Setup Experiment</h1><p class="sub">${esc(session.event || sid)} &middot; ${esc(session.session || '')} &middot; ${setupLinkBadge(session)}</p></div>
-    <div class="spacer"></div><a class="btn" href="#/hist/${encodeURIComponent(sid)}">Back to the session</a></div>
-    <div class="panel"><h2>1. Driver, laps and metrics</h2><div class="row"><label>Driver <select id="sl-driver"><option value="">Select&hellip;</option>
-      ${drivers.map((d) => `<option value="${esc(d.code)}">${esc(d.code)}${d.name ? ' ' + esc(d.name) : ''}</option>`).join('')}</select></label></div>
-      <div id="sl-laps" class="dim">Select a driver to list laps.</div><div id="sl-metrics"></div></div>
-    <div class="panel"><h2>2. Target experiment</h2><div class="row"><label>Experiment <select id="sl-target">${exps.map((e) => `<option value="${esc(e.id)}">${esc(e.name)} (${esc(e.id)})</option>`).join('')}
-      <option value="__new__">New experiment&hellip;</option></select></label><label id="sl-newname-wrap" hidden>Name <input id="sl-newname" type="text" maxlength="80"></label></div></div>
-    <div class="panel"><h2>3. Setup the car had in these laps</h2><div id="sl-factors" class="dim">Loading&hellip;</div>
-      <p class="hint">Mark each value Verified or Unverified. An unverified setup is kept but excluded from analysis and training.</p></div>
-    <div id="sl-msg"></div><div class="row"><button class="btn primary" id="sl-send">Send to experiment</button></div>`;
-  const readFactors = () => {
-    document.querySelectorAll('#sl-factors tr[data-factor]').forEach((tr) => {
-      const v = tr.querySelector('.sl-verified').value;
-      st.values[tr.dataset.factor] = { value: tr.querySelector('.sl-value').value, verified: v === '' ? null : v === 'true' };
-    });
-  };
-  const drawFactors = () => {
-    sel('#sl-factors').innerHTML = st.factors.length ? setupLinkFactorsHtml(st.factors, st.values) : '<span class="dim">No factors.</span>';
-    sel('#sl-factors').classList.remove('dim');
-  };
-  const loadFactors = async () => {
-    readFactors();
-    sel('#sl-newname-wrap').hidden = st.target !== '__new__';
-    if (st.target === '__new__') st.factors = Object.keys(META.factors).map((n) => ({ name: n, label: META.factors[n].label, unit: META.factors[n].unit }));
-    else st.factors = (await api('GET', `/api/experiments/${encodeURIComponent(st.target)}`)).factors;
-    drawFactors();
-  };
-  const loadOptions = async () => {
-    if (!st.driver) { sel('#sl-laps').innerHTML = 'Select a driver to list laps.'; sel('#sl-metrics').innerHTML = ''; return; }
-    const q = `driver=${encodeURIComponent(st.driver)}` + st.laps.map((l) => `&laps=${l}`).join('');
-    const o = await api('GET', `${base}/setup-link/options?${q}`);
-    st.allLaps = o.laps; st.metricList = o.metrics;
-    st.metrics = st.metrics.filter((m) => o.metrics.some((x) => x.metric === m && x.available));
-    sel('#sl-laps').innerHTML = o.laps.length ? o.laps.map((l) => `<label class="check"><input type="checkbox" name="sl-lap" value="${l}"${st.laps.includes(l) ? ' checked' : ''}> ${l}</label>`).join(' ') : 'No laps stored for this driver.';
-    sel('#sl-metrics').innerHTML = setupLinkMetricsHtml(o.metrics, st.metrics);
-  };
-  sel('#sl-driver').addEventListener('change', async (ev) => { st.driver = ev.target.value; st.laps = []; st.metrics = []; try { await loadOptions(); } catch (e) { sel('#sl-msg').innerHTML = errorsBox(e); } });
-  sel('#sl-laps').addEventListener('change', async () => {
-    st.laps = [...document.querySelectorAll('input[name=sl-lap]:checked')].map((i) => Number(i.value));
-    st.metrics = [...document.querySelectorAll('input[name=sl-metric]:checked')].map((i) => i.value);
-    try { await loadOptions(); } catch (e) { sel('#sl-msg').innerHTML = errorsBox(e); }
-  });
-  sel('#sl-metrics').addEventListener('change', () => { st.metrics = [...document.querySelectorAll('input[name=sl-metric]:checked')].map((i) => i.value); });
-  sel('#sl-target').addEventListener('change', async (ev) => { st.target = ev.target.value; try { await loadFactors(); } catch (e) { sel('#sl-msg').innerHTML = errorsBox(e); } });
-  sel('#sl-send').addEventListener('click', async () => {
-    readFactors();
-    const msg = sel('#sl-msg'); msg.innerHTML = '';
-    document.querySelectorAll('.sl-ferr').forEach((c) => (c.textContent = ''));
-    const missing = setupLinkMissingFactors(st.factors, st.values);
-    if (missing.length) {
-      missing.forEach((n) => { const c = document.querySelector(`tr[data-factor="${CSS.escape(n)}"] .sl-ferr`); if (c) c.textContent = 'needs a value and a verified/unverified statement'; });
-      msg.innerHTML = setupLinkFailureHtml(new ApiError(422, missing.map((n) => ({ field: n, message: 'needs a value and a verified/unverified statement' }))));
-      return;
-    }
-    const factors = {};
-    st.factors.forEach((f) => { factors[f.name] = { value: st.values[f.name].value, verified: st.values[f.name].verified }; });
-    const body = { driver: st.driver, laps: st.laps, metrics: st.metrics, factors };
-    if (st.target === '__new__') body.new_experiment = { name: sel('#sl-newname').value.trim() || `Telemetry ${sid}`.slice(0, 80) };
-    else body.experiment_id = st.target;
-    const btn = sel('#sl-send'); btn.disabled = true;
-    try { msg.innerHTML = setupLinkSuccessHtml(await api('POST', `${base}/setup-link`, body)); }
-    catch (e) { msg.innerHTML = setupLinkFailureHtml(e); }  // entries stay in the form
-    finally { btn.disabled = false; }
-  });
-  await loadFactors();
 }

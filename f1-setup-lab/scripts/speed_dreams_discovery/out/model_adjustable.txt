@@ -1,0 +1,14 @@
+Car | initial fuel | attnum | unit= l | min= 1.0 | max= 95.0 | val= 95.0
+Engine | enable tcl | attnum | unit= - | min= 0 | max= 1 | val= 1
+Steer | steer lock | attnum | unit= deg | min= 1 | max= 45 | val= 45
+Steer | steering wheel rotation | attnum | unit= deg | min= 5.092958 | max= 229.183121 | val= 229.183121
+Brake System | front-rear brake repartition | attnum | unit= - | min= 0.4 | max= 0.7 | val= 0.54
+Brake System | max pressure | attnum | unit= kPa | min= 100 | max= 50000 | val= 18000
+Front Right Wheel | pressure | attnum | unit= PSI | min= 22 | max= 55 | val= 29.0
+Front Left Wheel | pressure | attnum | unit= PSI | min= 22 | max= 55 | val= 29.0
+Rear Right Wheel | pressure | attnum | unit= PSI | min= 22 | max= 55 | val= 29.0
+Rear Left Wheel | pressure | attnum | unit= PSI | min= 22 | max= 55 | val= 29.0
+Front Right Brake | enable abs | attnum | unit= - | min= 0 | max= 1 | val= 1
+Front Left Brake | enable abs | attnum | unit= - | min= 0 | max= 1 | val= 1
+Rear Right Brake | enable abs | attnum | unit= - | min= 0 | max= 1 | val= 1
+Rear Left Brake | enable abs | attnum | unit= - | min= 0 | max= 1 | val= 1

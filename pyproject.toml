@@ -8,7 +8,6 @@ description = "Root database package shared by F1 SETUP LAB and WATTWISE LAB: on
 requires-python = ">=3.11"
 dependencies = [
   "SQLAlchemy>=2.0,<3",
-  "pandas>=2.0",
 ]
 [project.optional-dependencies]
 test = ["hypothesis>=6"]

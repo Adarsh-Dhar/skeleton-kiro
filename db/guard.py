@@ -1,7 +1,7 @@
 """Data-separation write guard (requirement 6.8).
 
-Historical (OpenF1) data and setup-engineering (synthetic experiment) data must never be mixed. ``install_guard``
-attaches a ``before_cursor_execute`` listener to a SQLAlchemy engine. The listener finds the target table of
+Setup-engineering (synthetic experiment) writes are limited to the SDK tables and the experiment-owner table.
+``install_guard`` attaches a ``before_cursor_execute`` listener to a SQLAlchemy engine. The listener finds the target table of
 every INSERT, UPDATE, DELETE and REPLACE statement and raises :class:`TableNotPermitted` before the statement
 reaches the database when the table is outside the allow-list of the engine's domain. SELECTs and other
 statements are never restricted, so reads stay unrestricted. ``db.migrate`` runs on an unguarded engine
@@ -36,22 +36,8 @@ from typing import Literal
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
-Domain = Literal["historical", "setup"]
+Domain = Literal["setup"]
 
-HISTORICAL_TABLES: frozenset[str] = frozenset(
-    {
-        "f1_hist_session",
-        "f1_hist_frame",
-        "f1_hist_dataset",
-        "f1_hist_lap",
-        "f1_hist_weather",
-        "f1_hist_telemetry",
-        "f1_hist_position",
-        "f1_hist_column_mapping",
-        "f1_csv_upload",
-        "f1_import_job",
-    }
-)
 
 # Tables created by trialforge.persistence.repository (listed from the SDK source).
 SETUP_SDK_TABLES: frozenset[str] = frozenset(
@@ -72,7 +58,6 @@ SETUP_SDK_TABLES: frozenset[str] = frozenset(
 )
 
 PERMITTED: dict[str, frozenset[str]] = {
-    "historical": HISTORICAL_TABLES,
     "setup": SETUP_SDK_TABLES | {"app_experiment_owner"},
 }
 

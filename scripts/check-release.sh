@@ -3,14 +3,13 @@
 #
 # It builds its own virtual environment (default .run/release-venv, recreated on every run), builds the TRIALFORGE wheel from
 # skeleton/packages/trialforge-core, installs that wheel (with its test extras), the root database package and both
-# applications with their test dependencies, then runs every check. Both applications, WATTWISE LAB and F1 SETUP LAB (whose
-# historical data comes from OpenF1, not FastF1), use the TRIALFORGE_SDK, and the SDK wheel is installed before the F1 tests run. Each check is reported as PASSED, FAILED, SKIPPED (deliberately not run: opt-in network tests and the
+# applications with their test dependencies, then runs every check. Both applications, WATTWISE LAB and F1 SETUP LAB, use the TRIALFORGE_SDK, and the SDK wheel is installed before the F1 tests run. Each check is reported as PASSED, FAILED, SKIPPED (deliberately not run: opt-in network tests and the
 # real-household gate) or UNAVAILABLE (a tool is missing).
 # Exit 1 if anything FAILED. Skipped and unavailable checks are never passes.
 #
 # Usage:  scripts/check-release.sh [--reuse]      --reuse keeps an existing release venv (faster, not a clean run)
 # Env:    PYTHON_BIN (interpreter >= 3.11 used to create the venv), RELEASE_VENV (venv path)
-# Opt-in: RUN_NETWORK_TESTS=1 (real OpenF1 imports of five sessions, 2023-2026, no account; several minutes), RUN_START_SMOKE=1 (start both apps with
+# Opt-in: RUN_START_SMOKE=1 (start both apps with
 #         scripts/start-*.sh on F1_PORT/WATTWISE_PORT, default 8001/8002, against a throw-away database; occupied ports are
 #         reported UNAVAILABLE and never touched; STARTUP_TIMEOUT seconds per app, default 900), INSTALL_CHROMIUM=1 (download Playwright's Chromium if missing; otherwise browser tests are UNAVAILABLE)
 # Needs network access to PyPI to install dependencies.
@@ -48,8 +47,8 @@ pytest_run() {  # pytest_run NAME DIR ARGS...
     local name="$1" dir="$2"; shift 2
     local f="$LOG/$(echo "$name" | tr -c 'a-zA-Z0-9' '_').log"
     printf '%-58s ' "$name"
-    # the real OpenF1 imports and the full start smoke run once, as their own checks below, not again inside pytest
-    (cd "$dir" && env -u RUN_NETWORK_TESTS -u RUN_START_SMOKE "$PY" -m pytest -q -p no:cacheprovider -rs "$@" </dev/null) >"$f" 2>&1
+    # the full start smoke runs once, as its own check below, not again inside pytest
+    (cd "$dir" && env -u RUN_START_SMOKE "$PY" -m pytest -q -p no:cacheprovider -rs "$@" </dev/null) >"$f" 2>&1
     local rc=$?
     local summary; summary="$(grep -E '^[0-9]+ (passed|failed)|passed|failed' "$f" | tail -1)"
     if [[ $rc -eq 0 ]]; then PASSED+=("$name"); echo "PASSED  ($summary)"; else FAILED+=("$name"); echo "FAILED  ($summary; log: $f)"; fi
@@ -270,21 +269,10 @@ run "startup scripts: bash syntax" bash -c 'bash -n scripts/start-f1.sh && bash 
 pytest_run "SDK tests (trialforge-core)" skeleton/packages/trialforge-core
 pytest_run "SDK workspace tests (skeleton/tests)" skeleton tests
 pytest_run "root tests (db, scoping, start scripts, migration)" . tests
-# CSV import suites (named, so a failure is attributable). The property tests fix max_examples=100 in their own settings.
 # Browser tests below write screenshots to F1_TEST_RESULTS_DIR, next to the release results.
 export F1_TEST_RESULTS_DIR="${F1_TEST_RESULTS_DIR:-$ROOT/f1-setup-lab/test-results/release}"
 mkdir -p "$F1_TEST_RESULTS_DIR"
-pytest_run "F1 CSV import property tests (hypothesis, 100 examples)" f1-setup-lab tests/test_prop_csv_units.py \
-    tests/test_prop_csv_timestamps.py tests/test_prop_csv_channels.py tests/test_prop_csv_lap_summary.py \
-    tests/test_prop_csv_validation.py tests/test_prop_csv_import.py tests/test_prop_csv_api.py \
-    tests/test_prop_csv_adapter.py tests/test_prop_csv_provenance.py tests/test_prop_setup_link.py
-pytest_run "F1 CSV lifecycle and regression tests" f1-setup-lab tests/test_csv_foundation.py tests/test_csv_import_cases.py \
-    tests/test_csv_import_session.py tests/test_csv_row_validation.py tests/test_csv_endpoints_basic.py \
-    tests/test_csv_lifecycle_basic.py tests/test_csv_api_lifecycle.py tests/test_csv_setup_lab.py \
-    tests/test_csv_attach_split.py tests/test_setup_link_basic.py tests/test_frontend_csv_import.py \
-    tests/test_frontend_hist_analysis_node.py tests/test_frontend_setup_link_node.py
-pytest_run "F1 SETUP LAB backend tests" f1-setup-lab --ignore=tests/test_ui_openf1.py \
-    --ignore=tests/test_ui_csv_import.py --ignore=tests/test_ui_openf1_independent.py
+pytest_run "F1 SETUP LAB backend tests" f1-setup-lab
 pytest_run "WATTWISE LAB backend tests" wattwise-lab --ignore=tests/test_ui_browser.py
 chromium_ok() { "$PY" -c "from playwright.sync_api import sync_playwright as s
 with s() as p: p.chromium.launch().close()" >/dev/null 2>&1; }
@@ -292,22 +280,9 @@ if ! chromium_ok && [[ -n "${INSTALL_CHROMIUM:-}" ]]; then
     run "install Playwright Chromium" "$PY" -m playwright install chromium
 fi
 if chromium_ok; then
-    pytest_run "F1 SETUP LAB browser tests (Chromium)" f1-setup-lab tests/test_ui_openf1.py
-    pytest_run "F1 CSV import browser test (Chromium)" f1-setup-lab tests/test_ui_csv_import.py
-    pytest_run "F1 OpenF1-independent browser test (Chromium)" f1-setup-lab tests/test_ui_openf1_independent.py
     pytest_run "WATTWISE LAB browser tests (Chromium)" wattwise-lab tests/test_ui_browser.py
 else
     unavailable "browser tests (both apps)" "Chromium for this Playwright version is not installed; rerun with INSTALL_CHROMIUM=1"
-fi
-if [[ -n "${RUN_NETWORK_TESTS:-}" ]]; then
-    printf '%-58s ' "real OpenF1 imports (5 sessions, 2023-2026)"
-    (cd f1-setup-lab && RUN_NETWORK_TESTS=1 "$PY" -m pytest -q -p no:cacheprovider -rs tests/test_openf1.py -k live </dev/null) >"$LOG/openf1-live.log" 2>&1
-    case $? in
-        0) PASSED+=("real OpenF1 import"); echo "PASSED" ;;
-        *) FAILED+=("real OpenF1 import"); echo "FAILED  (log: $LOG/openf1-live.log)" ;;
-    esac
-else
-    skip "real OpenF1 imports (5 sessions, 2023-2026)" "opt-in: RUN_NETWORK_TESTS=1"
 fi
 if [[ -n "${RUN_START_SMOKE:-}" ]]; then
     start_smoke

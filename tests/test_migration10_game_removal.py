@@ -80,13 +80,13 @@ def _rows(e, sql):
 
 
 def test_migration_10_is_the_latest_and_follows_9():
-    assert latest_version() == 15  # 13: bill reconciliation, 14: csv upload registry, 15: hist csv metadata
+    assert latest_version() == 16  # 13: bill reconciliation, 14: csv upload registry, 15: hist csv metadata, 16: historical removal
 
 
 def test_game_experiments_rows_and_tables_are_removed_everything_else_stays(tmp_path):
     e = _v9_database(tmp_path / "t.db")
     assert current_version(e) == 9 and set(GAME_TABLES) <= _tables(e)
-    migrate(e)
+    migrate(e, target=15)  # migration 16 drops the historical tables this test asserts are kept by migration 10
     assert current_version(e) == 15
     assert not set(GAME_TABLES) & _tables(e)
     # the game experiment is gone from every SDK table and from the owner table; the synthetic and WATTWISE ones are complete
@@ -102,12 +102,13 @@ def test_game_experiments_rows_and_tables_are_removed_everything_else_stays(tmp_
     assert _rows(e, "SELECT tariff_id FROM ww_tariff") == [("t1",)]
     with e.connect() as c:
         assert c.execute(text("PRAGMA foreign_key_check")).all() == []
+    assert [m.version for m in migrate(e)] == [16]
     assert migrate(e) == []
 
 
 def test_removal_reports_the_rows_it_deleted(tmp_path):
     e = _v9_database(tmp_path / "t.db")
-    migrate(e)
+    migrate(e, target=10)
     assert LAST_REMOVAL["experiments_removed"] == 1
     assert LAST_REMOVAL["runs"] == 2 and LAST_REMOVAL["measurements"] == 2 and LAST_REMOVAL["app_experiment_owner"] == 1
     assert LAST_REMOVAL["f1_udp_recording"] == 1 and LAST_REMOVAL["f1_udp_packet"] == 2
@@ -119,14 +120,14 @@ def test_experiments_with_stint_evidence_are_removed_even_without_a_mode_in_the_
     e = _v9_database(tmp_path / "t.db")
     with e.begin() as c:
         c.execute(text("UPDATE experiments SET spec_json = 'not json' WHERE experiment_id = 'live-1'"))
-    migrate(e)
+    migrate(e, target=10)
     assert sorted(r[0] for r in _rows(e, "SELECT experiment_id FROM experiments")) == ["syn-1", "ww-1"]
 
 
 def test_a_fresh_database_and_one_without_sdk_tables_migrate(tmp_path):
     e = create_db_engine(tmp_path / "fresh.db")
-    migrate(e)
-    assert current_version(e) == 15 and not set(GAME_TABLES) & _tables(e)
+    migrate(e, target=10)
+    assert current_version(e) == 10 and not set(GAME_TABLES) & _tables(e)
     assert LAST_REMOVAL["experiments_removed"] == 0
 
 
@@ -137,7 +138,7 @@ def test_the_database_is_backed_up_before_migration_10(tmp_path):
     e = create_db_engine(db)
     before = sqlite3.connect(db).execute("SELECT COUNT(*) FROM f1_udp_packet").fetchone()[0]
     assert before == 2
-    migrate(e, before_apply=backup_hook)
+    migrate(e, target=10, before_apply=backup_hook)
     backups = sorted((tmp_path / "backups").glob("*/trialforge.before-migration-10.db"))
     assert len(backups) == 1
     b = sqlite3.connect(backups[0])
@@ -145,7 +146,7 @@ def test_the_database_is_backed_up_before_migration_10(tmp_path):
     assert b.execute("SELECT COUNT(*) FROM f1_udp_packet").fetchone()[0] == 2
     assert b.execute("SELECT experiment_id FROM experiments WHERE experiment_id = 'live-1'").fetchall() == [("live-1",)]
     b.close()
-    assert current_version(e) == 15
+    assert current_version(e) == 10
 
 
 def test_a_failing_removal_rolls_back_and_keeps_version_9(tmp_path):

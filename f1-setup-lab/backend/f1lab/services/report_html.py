@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from html import escape as e
 
-from f1lab import notice_for, provenance_notice
+from f1lab.provenance import notice_for
 
 
 def _table(headers: list[str], rows: list[list]) -> str:
@@ -14,15 +14,9 @@ def _table(headers: list[str], rows: list[list]) -> str:
 
 
 def render(name: str, hypothesis: str, rec: dict, design: dict, runs: list[dict], fx: dict, report: dict, mode: str = "synthetic",
-           provenance: str | None = None) -> str:
+           ) -> str:
     second, second_head, second_fmt = "stability", "stability", ".1f"
-    # one warning box per notice: a mixed experiment shows the synthetic and the imported notice
-    if provenance is None:
-        notices = [notice_for(mode)]
-    elif provenance.startswith("MIXED"):
-        notices = [provenance_notice("SYNTHETIC"), provenance_notice("IMPORTED TELEMETRY")]
-    else:
-        notices = [provenance_notice(provenance)]
+    notices = [notice_for(mode)]
     notice_html = "".join(f'<p class="warn"><strong>{e(n)}</strong></p>' for n in notices)
     setup = rec.get("setup") or {}
     best_rows = [[k, v] for k, v in setup.items()]

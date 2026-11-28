@@ -1,11 +1,10 @@
-"""Data-source notices: every supported mode has its own notice; an unknown mode is an error, not 'synthetic'.
-The synthetic notice keeps the archive wording minus the removed recorded-stint feature; the historical notice keeps the OpenF1 wording."""
+"""Data-source notices: every supported mode has its own notice; an unknown mode is an error, not 'synthetic'."""
 from __future__ import annotations
 
 import pytest
 
 import f1lab
-from f1lab import HISTORICAL_NOTICE, NOTICES, SYNTHETIC_NOTICE, notice_for
+from f1lab.provenance import NOTICES, SPEED_DREAMS_NOTICE, SYNTHETIC_NOTICE, notice_for
 
 EXPECTED_SYNTHETIC = (
     "SYNTHETIC DATA: the vehicle model is an invented response surface. This is not real Formula 1 telemetry, "
@@ -15,12 +14,34 @@ EXPECTED_SYNTHETIC = (
 
 def test_each_supported_mode_has_its_notice():
     assert notice_for("synthetic") is SYNTHETIC_NOTICE
-    assert notice_for("historical") is HISTORICAL_NOTICE
-    assert set(NOTICES) == {"synthetic", "historical"}
+    assert set(NOTICES) == {"synthetic", "speed_dreams"}
+
+
+EXPECTED_SPEED_DREAMS = (
+    "Data from the Speed Dreams racing simulator (open source, not Formula 1). Not real car or team data. "
+    "Valid for the simulator's model only."
+)
+FORBIDDEN = ("formula 1 car", "ferrari", "mercedes", "red bull", "mclaren", "aston martin", "alpine", "williams",
+             "haas", "sauber", "alphatauri", "racing bulls")
+
+
+def test_speed_dreams_notice_text_is_verbatim():
+    assert notice_for("speed_dreams") == EXPECTED_SPEED_DREAMS == SPEED_DREAMS_NOTICE
+
+
+def test_no_forbidden_phrase_in_either_notice():
+    for mode in ("synthetic", "speed_dreams"):
+        low = notice_for(mode).lower()
+        assert not [w for w in FORBIDDEN if w in low]
+
+
+def test_imported_is_not_a_mode():
+    with pytest.raises(ValueError, match="unknown data mode"):
+        notice_for("imported")
 
 
 def test_unknown_mode_is_rejected():
-    for bad in ("live", "", "SYNTHETIC", None):
+    for bad in ("live", "", "SYNTHETIC", "historical", "imported", "mixed", None):
         with pytest.raises(ValueError, match="unknown data mode"):
             notice_for(bad)
 
@@ -30,11 +51,10 @@ def test_synthetic_notice_text():
 
 
 def test_disclaimers_are_kept():
-    assert "OpenF1" in HISTORICAL_NOTICE and "unofficial" in HISTORICAL_NOTICE and "FastF1" not in HISTORICAL_NOTICE
     doc = f1lab.__doc__
-    assert "no connection to any Formula 1 team or real telemetry" not in doc
-    assert all(m in doc for m in ("synthetic", "historical", "OpenF1"))
+    assert "OpenF1" not in doc and "historical" not in doc.lower()
+    assert "invented" in doc
 
 
-def test_meta_exposes_both_notices(client):
+def test_meta_exposes_the_notice(client):
     assert client.get("/api/meta").json()["notices"] == NOTICES

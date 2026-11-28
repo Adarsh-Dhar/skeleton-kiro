@@ -1,8 +1,7 @@
-"""Unit tests for the application-owned simulator model and telemetry parser."""
+"""Unit tests for the application-owned simulator model."""
 
 import pytest
 
-from f1lab.adapters.telemetry import MAX_ROWS, parse_telemetry_csv, to_measurements
 from f1lab.adapters.vehicle_model import BASELINE, FACTORS, rng_for, run_level, stint, vehicle_model
 
 
@@ -44,44 +43,5 @@ def test_slow_lap_injection():
     assert all(lap["sector_2"] > vehicle_model(BASELINE)["sector_2"] + 1.0 for lap in laps)
 
 
-GOOD = "lap,sector_1,sector_2,sector_3,lap_time,stability\n1,27.0,31.5,21.6,80.1,88\n2,27.1,31.6,21.7,80.4,88\n"
-
-
-def test_parse_valid_csv_defaults_lap_time_and_numbers_laps():
-    p = parse_telemetry_csv("sector_1,sector_2,sector_3\n27,31,21\n27.5,31.5,21.5\n")
-    assert not p.errors and [lap["lap"] for lap in p.laps] == [1, 2] and p.laps[0]["lap_time"] == pytest.approx(79.0)
-    assert parse_telemetry_csv(GOOD).laps[0]["stability"] == 88
-
-
-def test_parse_reports_row_problems_and_keeps_good_rows():
-    p = parse_telemetry_csv("lap,sector_1,sector_2,sector_3\n1,27,31,21\n2,abc,31,21\n3,27,-1,21\n4,27,,21\n5,27,31,21\n")
-    assert len(p.laps) == 2 and len(p.errors) == 3
-    assert "line 3" in p.errors[0] and "not a number" in p.errors[0] and "non-negative" in p.errors[1] and "required" in p.errors[2]
-
-
-@pytest.mark.parametrize(
-    "text,msg",
-    [
-        ("", "empty"),
-        ("a,b\n1,2\n", "missing required"),
-        ("sector_1,sector_2,sector_3\n", "no data rows"),
-        ("sector_1,sector_2,sector_3\n" + "1,1,1\n" * 3 + "x" * 1_100_000, "larger than"),
-    ],
-)
-def test_parse_rejects_unusable_files(text, msg):
-    p = parse_telemetry_csv(text)
-    assert not p.laps and msg in p.errors[0]
-
-
-def test_parse_row_cap_and_bad_unit():
-    p = parse_telemetry_csv("sector_1,sector_2,sector_3\n" + "1,1,1\n" * (MAX_ROWS + 5))
-    assert len(p.laps) == MAX_ROWS and "first" in p.errors[-1]
-    with pytest.raises(ValueError):
-        parse_telemetry_csv(GOOD, "min")
-
-
-def test_measurements_are_tagged_imported_and_carry_the_file_unit():
-    ms = to_measurements("r1", parse_telemetry_csv(GOOD.replace("27.0", "27000").replace("31.5", "31500"), "ms"), "csv:x.csv")
-    assert all(m.metadata["imported"] is True and m.metadata["synthetic"] is False and m.source == "csv:x.csv" for m in ms)
-    assert {m.unit for m in ms if m.metric.startswith("sector")} == {"ms"} and {m.unit for m in ms if m.metric == "stability"} == {"score"}
+def test_factor_names():
     assert set(FACTORS) == {"front_wing", "rear_wing", "suspension", "tyre_pressure_psi"}

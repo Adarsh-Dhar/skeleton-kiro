@@ -11,9 +11,9 @@ from sqlalchemy import create_engine, text
 
 from db.guard import PERMITTED, TableNotPermitted, install_guard
 
-ALL_TABLES = sorted(PERMITTED["historical"] | PERMITTED["setup"])
-EXTRA = ["users", "audit_log", "Other_Table", "f1_hist_session_x", "experiments2"]
-DOMAINS = ("historical", "setup")
+ALL_TABLES = sorted(PERMITTED["setup"])
+EXTRA = ["users", "audit_log", "Other_Table", "f1_hist_session", "f1_import_job", "experiments2"]
+DOMAINS = ("setup",)
 
 _quote = st.sampled_from(['{}', '"{}"', '`{}`', '[{}]'])
 _case = st.sampled_from(["upper", "lower", "title"])

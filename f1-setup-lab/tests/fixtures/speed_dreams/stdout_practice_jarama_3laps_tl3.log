@@ -1,0 +1,357 @@
+00:00:00.000 Default  Info    Logger 'Default' created : Level threshold Debug:5
+00:00:00.000 Default  Info    Date and time : 2026/11/28 11:07:11
+00:00:00.000 Default  Info    Built on Linux-6.11.0-1015-azure
+00:00:00.000 Default  Info      with CMake 3.31.8, 'Ninja' generator
+00:00:00.000 Default  Info      with GNU 14.3.0 compiler ('Release' configuration)
+00:00:00.002 Default  Info    Current OS is Linux 7.0.14-linuxkit #1 SMP PREEMPT Tue Nov 10 17:08:40 UTC 2026 (R7.0.14, 32 bits)
+00:00:00.002 Default  Info    Compiled against SDL version 2.32.8 
+00:00:00.002 Default  Info    Linking against SDL version 2.32.10.
+00:00:00.002 Default  Info    Speed Dreams v2.4.2 (an Open Motorsport Sim)
+00:00:00.004 Default  Info    Install dir is /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/ (from executable /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/games/speed-dreams-2)
+00:00:00.004 Default  Info    Parsing command line args (9)
+00:00:00.004 Default  Info      -lc /work/ld_baseline : option 'localdir'
+00:00:00.004 Default  Info      -s practice : option 'startrace'
+00:00:00.004 Default  Info      -x : option 'textonly'
+00:00:00.004 Default  Info      -tl 3 : option 'tracelevel'
+00:00:00.005 Default  Info      -ts stdout : option 'tracestream'
+00:00:00.005 Default  Info    User settings in /work/ld_baseline/ (from /work/ld_baseline)
+00:00:00.005 Default  Info    Libraries in /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/ (from lib/games/speed-dreams-2/)
+00:00:00.005 Default  Info    Executables in /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/games/ (from games/)
+00:00:00.005 Default  Info    Data in /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/share/games/speed-dreams-2/ (from share/games/speed-dreams-2/)
+00:00:00.005 Default  Info    Initializing random number generator for 'true randomness'
+00:00:00.013 Default  Trace   Loaded config/logging.xml (0x55555556f3f0)
+00:00:00.014 Default  Trace   Loaded /work/ld_baseline/config/logging.xml (0x555555571cd0)
+00:00:00.016 Default  Trace   Loaded config/raceengine.xml (0x555555576a00)
+00:00:00.016 Default  Trace   Loaded /work/ld_baseline/config/raceengine.xml (0x555555574db0)
+00:00:00.018 Default  Trace   Loaded config/screen.xml (0x555555575610)
+00:00:00.018 Default  Trace   Loaded /work/ld_baseline/config/screen.xml (0x55555556f900)
+00:00:00.019 Default  Trace   Loaded config/graph.xml (0x555555591840)
+00:00:00.020 Default  Trace   Loaded /work/ld_baseline/config/graph.xml (0x555555573ed0)
+00:00:00.020 Default  Trace   Loaded config/sound.xml (0x555555588210)
+00:00:00.020 Default  Trace   Loaded /work/ld_baseline/config/sound.xml (0x555555574b00)
+00:00:00.024 Default  Trace   Loaded config/osghudconfig.xml (0x555555578f60)
+00:00:00.029 Default  Trace   Loaded /work/ld_baseline/config/osghudconfig.xml (0x555555574470)
+00:00:00.030 Default  Trace   Loaded config/downloadservers.xml (0x5555556d5e50)
+00:00:00.030 Default  Trace   Loaded /work/ld_baseline/config/downloadservers.xml (0x555555572e00)
+00:00:00.030 Default  Trace   Loaded config/webserver.xml (0x55555556fb80)
+00:00:00.030 Default  Trace   Loaded /work/ld_baseline/config/webserver.xml (0x555555573140)
+00:00:00.031 Default  Trace   Loaded config/raceman/championship-24h.xml (0x555555571e90)
+00:00:00.031 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship-24h.xml (0x55555556ee90)
+00:00:00.032 Default  Trace   Loaded config/raceman/championship-36gp.xml (0x555555581950)
+00:00:00.032 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship-36gp.xml (0x555555576090)
+00:00:00.033 Default  Trace   Loaded config/raceman/championship-67gp.xml (0x555555584de0)
+00:00:00.033 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship-67gp.xml (0x55555556f6f0)
+00:00:00.034 Default  Trace   Loaded config/raceman/championship-ls-gt1.xml (0x555555586850)
+00:00:00.034 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship-ls-gt1.xml (0x555555586970)
+00:00:00.035 Default  Trace   Loaded config/raceman/championship-mp1.xml (0x55555559bbf0)
+00:00:00.035 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship-mp1.xml (0x555555573ec0)
+00:00:00.036 Default  Trace   Loaded config/raceman/championship-mp5.xml (0x5555555970c0)
+00:00:00.036 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship-mp5.xml (0x555555580cd0)
+00:00:00.037 Default  Trace   Loaded config/raceman/championship-mpa11.xml (0x555555593f50)
+00:00:00.037 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship-mpa11.xml (0x555555586360)
+00:00:00.038 Default  Trace   Loaded config/raceman/championship-mpa1.xml (0x55555558f940)
+00:00:00.038 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship-mpa1.xml (0x5555555747a0)
+00:00:00.039 Default  Trace   Loaded config/raceman/championship-online.xml (0x555555590050)
+00:00:00.039 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship-online.xml (0x555555573300)
+00:00:00.039 Default  Trace   Loaded config/raceman/championship-supercars.xml (0x5555555778f0)
+00:00:00.040 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship-supercars.xml (0x555555577680)
+00:00:00.040 Default  Trace   Loaded config/raceman/championship-trb1.xml (0x55555557ea50)
+00:00:00.041 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship-trb1.xml (0x555555571150)
+00:00:00.041 Default  Trace   Loaded config/raceman/championship.xml (0x5555555892f0)
+00:00:00.041 Default  Trace   Loaded /work/ld_baseline/config/raceman/championship.xml (0x55555557c9c0)
+00:00:00.041 Default  Trace   Loaded config/raceman/netclient.xml (0x5555555759b0)
+00:00:00.041 Default  Trace   Loaded /work/ld_baseline/config/raceman/netclient.xml (0x555555573670)
+00:00:00.042 Default  Trace   Loaded config/raceman/netserver.xml (0x555555586820)
+00:00:00.042 Default  Trace   Loaded /work/ld_baseline/config/raceman/netserver.xml (0x555555574270)
+00:00:00.042 Default  Trace   Loaded config/raceman/netwatcher.xml (0x555555586890)
+00:00:00.042 Default  Trace   Loaded /work/ld_baseline/config/raceman/netwatcher.xml (0x5555555718d0)
+00:00:00.042 Default  Trace   Loaded config/raceman/networkrace.xml (0x555555579660)
+00:00:00.042 Default  Trace   Loaded /work/ld_baseline/config/raceman/networkrace.xml (0x555555574230)
+00:00:00.043 Default  Trace   Loaded config/raceman/optimizationMT.xml (0x5555555701f0)
+00:00:00.043 Default  Trace   Loaded /work/ld_baseline/config/raceman/optimizationMT.xml (0x555555570370)
+00:00:00.043 Default  Trace   Loaded config/raceman/practice.xml (0x55555558aae0)
+00:00:00.043 Default  Trace   Loaded /work/ld_baseline/config/raceman/practice.xml (0x555555570760)
+00:00:00.043 Default  Trace   Loaded config/raceman/quickrace.xml (0x555555573980)
+00:00:00.044 Default  Trace   Loaded /work/ld_baseline/config/raceman/quickrace.xml (0x55555556ee50)
+00:00:00.044 Default  Trace   Loaded config/raceman/singleevent-36gp.xml (0x555555576a60)
+00:00:00.044 Default  Trace   Loaded /work/ld_baseline/config/raceman/singleevent-36gp.xml (0x5555555720c0)
+00:00:00.044 Default  Trace   Loaded config/raceman/singleevent-challenge.xml (0x555555583b10)
+00:00:00.045 Default  Trace   Loaded /work/ld_baseline/config/raceman/singleevent-challenge.xml (0x5555555752e0)
+00:00:00.045 Default  Trace   Loaded config/raceman/singleevent-endurance.xml (0x555555585050)
+00:00:00.045 Default  Trace   Loaded /work/ld_baseline/config/raceman/singleevent-endurance.xml (0x555555578b10)
+00:00:00.046 Default  Trace   Loaded config/raceman/singleevent-ls-gt1.xml (0x555555577c90)
+00:00:00.046 Default  Trace   Loaded /work/ld_baseline/config/raceman/singleevent-ls-gt1.xml (0x5555555723f0)
+00:00:00.047 Default  Trace   Loaded config/raceman/singleevent-mp5.xml (0x555555598870)
+00:00:00.047 Default  Trace   Loaded /work/ld_baseline/config/raceman/singleevent-mp5.xml (0x55555556f730)
+00:00:00.048 Default  Trace   Loaded config/raceman/singleevent-mpa1.xml (0x55555558c1c0)
+00:00:00.048 Default  Trace   Loaded /work/ld_baseline/config/raceman/singleevent-mpa1.xml (0x555555579550)
+00:00:00.048 Default  Trace   Loaded config/raceman/extra/skill.xml (0x5555555862f0)
+00:00:00.049 Default  Trace   Loaded /work/ld_baseline/config/raceman/extra/skill.xml (0x5555555c3b60)
+00:00:00.049 Default  Trace   Loaded drivers/human/car.xml (0x555555572830)
+00:00:00.049 Default  Trace   Loaded /work/ld_baseline/drivers/human/car.xml (0x55555556f690)
+00:00:00.049 Default  Trace   Loaded drivers/human/human.xml (0x555555579550)
+00:00:00.049 Default  Trace   Loaded /work/ld_baseline/drivers/human/human.xml (0x555555578fd0)
+00:00:00.049 Default  Warning Param 'brake max' drivers/human/preferences.xml at line 199 : Loaded value (1.200000) > max (1.000000); fixing the max
+00:00:00.051 Default  Trace   Loaded drivers/human/preferences.xml (0x555555581c40)
+00:00:00.051 Default  Warning Param 'brake max' /work/ld_baseline/drivers/human/preferences.xml at line 199 : Loaded value (1.200000) > max (1.000000); fixing the max
+00:00:00.051 Default  Trace   Loaded /work/ld_baseline/drivers/human/preferences.xml (0x55555556ee50)
+00:00:00.052 Default  Trace   Loaded drivers/networkhuman/car.xml (0x5555555978c0)
+00:00:00.052 Default  Trace   Loaded /work/ld_baseline/drivers/networkhuman/car.xml (0x55555556f6a0)
+00:00:00.052 Default  Trace   Loaded drivers/networkhuman/networkhuman.xml (0x555555578dd0)
+00:00:00.052 Default  Trace   Loaded /work/ld_baseline/drivers/networkhuman/networkhuman.xml (0x555555578e40)
+00:00:00.052 Default  Warning Param 'brake max' drivers/networkhuman/preferences.xml at line 189 : Loaded value (1.200000) > max (1.000000); fixing the max
+00:00:00.052 Default  Trace   Loaded drivers/networkhuman/preferences.xml (0x555555579aa0)
+00:00:00.052 Default  Warning Param 'brake max' /work/ld_baseline/drivers/networkhuman/preferences.xml at line 189 : Loaded value (1.200000) > max (1.000000); fixing the max
+00:00:00.053 Default  Trace   Loaded /work/ld_baseline/drivers/networkhuman/preferences.xml (0x555555579c40)
+00:00:00.054 Default  Trace   Loaded /work/ld_baseline/config/logging.xml (0x55555557d9c0)
+00:00:00.055 Default  Trace   Logger 'Default' settings : stream=stderr, threshold=info, columns=time:level:logger
+00:00:00.056 Default  Info    Changing trace level threshold to Info:3 (was Debug:5)
+00:00:00.056 Optim    Info    Date and time : 2026/11/28 11:07:11
+00:00:00.056 Optim    Info    Current trace level threshold : Info
+00:00:00.056 Optim    Info    Logger 'Optim' created : Level threshold Info:3
+00:00:00.056 DANDROID Info    Date and time : 2026/11/28 11:07:11
+00:00:00.056 DANDROID Info    Current trace level threshold : Info
+00:00:00.056 DANDROID Info    Logger 'DANDROID' created : Level threshold Info:3
+00:00:00.056 SHADOW   Info    Date and time : 2026/11/28 11:07:11
+00:00:00.056 SHADOW   Info    Current trace level threshold : Info
+00:00:00.056 SHADOW   Info    Logger 'SHADOW' created : Level threshold Info:3
+00:00:00.056 Simplix  Info    Date and time : 2026/11/28 11:07:11
+00:00:00.056 Simplix  Info    Current trace level threshold : Info
+00:00:00.056 Simplix  Info    Logger 'Simplix' created : Level threshold Info:3
+00:00:00.056 USR      Info    Date and time : 2026/11/28 11:07:11
+00:00:00.056 USR      Info    Current trace level threshold : Info
+00:00:00.056 USR      Info    Logger 'USR' created : Level threshold Info:3
+00:00:00.056 Default  Info    Changing target stream to stdout
+00:00:00.056 Default  Info    Date and time : 2026/11/28 11:07:11
+00:00:00.056 Default  Info    Current trace level threshold : Info
+00:00:00.072 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/human/human.so (maxItf=1)
+00:00:00.072 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/human/human.so
+00:00:00.074 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/dandroid/dandroid.so (maxItf=0)
+00:00:00.074 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/dandroid/dandroid.so
+00:00:00.083 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/shadow/shadow.so (maxItf=1)
+00:00:00.083 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/shadow/shadow.so
+00:00:00.088 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/usr/usr.so (maxItf=1)
+00:00:00.088 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/usr/usr.so
+00:00:00.094 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/simplix/simplix.so (maxItf=1)
+00:00:00.094 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/simplix/simplix.so
+00:00:00.095 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/networkhuman/networkhuman.so (maxItf=1)
+00:00:00.095 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/networkhuman/networkhuman.so
+00:00:00.110 Default  Error   No skin at all found for 'networkhuman/1/sc-lynx-220' : adding dummy 'standard' one
+00:00:00.110 Default  Warning No preview file cars/models/sc-lynx-220/sc-lynx-220-preview.jpg found for dummy 'standard' skin
+00:00:00.110 Default  Warning Changing 'networkhuman' driver 'Player' (#1) 's car to sc-cavallo-360 (default one 'sc-lynx-220' not available)
+00:00:00.113 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//human/human.so (maxItf=1)
+00:00:00.113 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//human/human.so
+00:00:00.115 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//dandroid/dandroid.so (maxItf=0)
+00:00:00.115 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//dandroid/dandroid.so
+00:00:00.120 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//shadow/shadow.so (maxItf=1)
+00:00:00.120 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//shadow/shadow.so
+00:00:00.125 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//usr/usr.so (maxItf=1)
+00:00:00.125 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//usr/usr.so
+00:00:00.130 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//simplix/simplix.so (maxItf=1)
+00:00:00.130 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//simplix/simplix.so
+00:00:00.131 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//networkhuman/networkhuman.so (maxItf=1)
+00:00:00.131 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers//networkhuman/networkhuman.so
+00:00:00.132 Default  Info    Skipping category without any cars: LS-P2
+00:00:00.133 Default  Info    Skipping category without any cars: MP1
+00:00:00.135 Default  Info    Skipping category without any cars: MP10
+00:00:00.136 Default  Info    Skipping category without any cars: MP3
+00:00:00.137 Default  Info    Skipping category without any cars: MP5
+00:00:00.138 Default  Info    Skipping category without any cars: MPA1
+00:00:00.140 Default  Info    Skipping category without any cars: MPA11
+00:00:00.141 Default  Info    Skipping category without any cars: MPA12
+00:00:00.142 Default  Info    Skipping category without any cars: MPE
+00:00:00.144 Default  Info    Skipping category without any cars: Nascar
+00:00:00.145 Default  Info    Skipping category without any cars: free
+00:00:00.147 Default  Info    Skipping category without any cars: Raid-T1
+00:00:00.148 Default  Info    Skipping category without any cars: References
+00:00:00.150 Default  Info    Skipping category without any cars: RS
+00:00:00.151 Default  Info    Skipping category without any cars: SD-GTP
+00:00:00.154 Default  Info    Skipping category without any cars: SRW
+00:00:00.157 Default  Info    Skipping category without any cars: Stock
+00:00:00.170 Default  Info    Skipping category without any cars: SuperCup
+00:00:00.173 Default  Info    Skipping category without any cars: SuperTour2
+00:00:00.174 Default  Info    Skipping category without any cars: TA50
+00:00:00.175 Default  Info    Skipping category without any cars: TRB1
+00:00:00.176 Default  Info    Skipping category without any cars: 22MP1
+00:00:00.178 Default  Info    Skipping category without any cars: 23MP1
+00:00:00.180 Default  Info    Skipping category without any cars: 36GP
+00:00:00.182 Default  Info    Skipping category without any cars: 67GP
+00:00:00.184 Default  Info    Skipping category without any cars: 86mp1
+00:00:00.185 Default  Info    Skipping category without any cars: 92MP1
+00:00:00.188 Default  Info    Skipping category without any cars: Fun-Racer
+00:00:00.189 Default  Info    Skipping category without any cars: LS-GT1
+00:00:00.190 Default  Info    Skipping category without any cars: LS-GT1v41
+00:00:00.191 Default  Info    Skipping category without any cars: LS-GT2
+00:00:00.192 Default  Info    Skipping category without any cars: LS-P1
+00:00:00.202 Default  Info    Resetting StandardGame race engine.
+00:00:00.203 Default  Info    Loading 'trackv1' track loader ...
+00:00:00.215 Default  Info    Practice now in EVENT_INIT state
+00:00:00.216 Default  Info    Starting new event (Practice session)
+00:00:00.216 Default  Info    GfParmGetFileName=/work/ld_baseline/config/raceman/practice.xml
+00:00:00.241 Default  Info    PitEntry: entrada
+00:00:00.242 Default  Info    PitExit: salida
+00:00:00.242 Default  Info    PitStart: boxes
+00:00:00.242 Default  Info    PitBuildingStart: boxes
+00:00:00.242 Default  Info    PitEnd: boxes-fin
+00:00:00.242 Default  Info    PitBuildingsEnd: boxes-fin
+00:00:00.242 Default  Info    track4:: Pit style: 1
+00:00:00.244 Default  Info    # RaceTrack Init Weather latitude = 40.47 - longitude = -3.56
+00:00:00.244 Default  Info     # Track Init Config weather month = 8 - day = 222
+00:00:00.244 Default  Info     val = 210.00 - min = 0.00 - max = 0.36 - return sinusoidal = 0.33588
+00:00:00.244 Default  Info     val = 210.00 - min = 0.86 - max = 1.00 - return sinusoidal = 0.99062
+00:00:00.244 Default  Info    ### val = 0.79 - min = 0.34 - max = 0.99 - diff = 0.65 - Return Linear = 0.85
+00:00:00.244 Default  Info     val = 210.00 - min = -14.00 - max = 12.00 - return sinusoidal = 10.25833
+00:00:00.244 Default  Info     val = 210.00 - min = 0.00 - max = 30.00 - return sinusoidal = 27.99038
+00:00:00.244 Default  Info     val = 420.00 - min = 5.00 - max = 25.50 - return sinusoidal = 10.12500
+00:00:00.244 Default  Info     val = 210.00 - min = 15.00 - max = 34.00 - return sinusoidal = 32.72724
+00:00:00.244 Default  Info     val = 0.85 - min = 48.00 - max = 67.00 - return sinusoidal = 48.00106
+00:00:00.244 Default  Info    ### val = 0.79 - min = 10.26 - max = 27.99 - diff = 17.73 - Return Linear = 24.30
+00:00:00.244 Default  Info    ### val = 0.79 - min = 10.26 - max = 27.99 - diff = 17.73 - Return Linear = 24.30
+00:00:00.244 Default  Info    ## DRY Temperature = 24.30 - Humidity = 48.00 - Precipitation = 32.73
+00:00:00.244 Default  Info     ### Update precipitation : Precipitation =0.00 - Rain = 0 - Clouds = 5.00 - H = 59.00 - Humidity = 48.00
+00:00:00.244 Default  Info    ### val = 0.35 - min = 180.00 - max = 270.00 - diff = 90.00 - Return Linear = 211.42
+00:00:00.244 Default  Info    Wind direction > 30 = 211.42
+00:00:00.244 Default  Info    ### val = 0.65 - min = 3.00 - max = 120.00 - diff = 117.00 - Return Linear = 79.16
+00:00:00.244 Default  Info     val = 210.00 - min = 3.00 - max = 79.16 - return sinusoidal = 74.05670
+00:00:00.244 Default  Info    Wind Speed > 30 = 74.06
+00:00:00.244 Default  Info    Visibility = 10000.000
+00:00:00.244 Default  Info    Wind Speed = 74.057
+00:00:00.244 Default  Info    Wind direction = 211.417
+00:00:00.244 Default  Info    Air Temperature = 24.296
+00:00:00.244 Default  Info    Dew point = 5.000
+00:00:00.244 Default  Info    Air pressure = 101300.000
+00:00:00.244 Default  Info    Rain = 0
+00:00:00.244 Default  Info    Snow = 0
+00:00:00.244 Default  Info    Hail = 0
+00:00:00.244 Default  Info    Relative Humidity = 48.001
+00:00:00.245 Default  Info    ++++++++++++ Track ++++++++++++
+00:00:00.245 Default  Info    Name     = Jarama
+00:00:00.245 Default  Info    Authors  = L. Vergara (leillo1975)
+00:00:00.245 Default  Info    Filename = tracks/circuit/jarama/jarama.xml
+00:00:00.245 Default  Info    Model3D  = jarama.acc
+00:00:00.245 Default  Info    NSeg     = 992
+00:00:00.245 Default  Info    Version  = 4
+00:00:00.245 Default  Info    Length   = 3821.496826 m
+00:00:00.245 Default  Info    Width    = 12.000000 m
+00:00:00.245 Default  Info    XSize    = 1210.999756 m
+00:00:00.245 Default  Info    YSize    = 575.577942 m
+00:00:00.245 Default  Info    ZSize    = 25.323145 m
+00:00:00.245 Default  Info    Max Pits = 15
+00:00:00.245 Default  Info    Pits     = present on track side
+00:00:00.245 Default  Info    TimeOfDay= 10:00:00
+00:00:00.245 Default  Info    Sun asc. = 80.0 d
+00:00:00.245 Default  Info    Clouds   = 5 (0=none, 1=cirrus, 2=few, 3=many, 7=full)
+00:00:00.245 Default  Info    Rain     = 0 (0=none, 1=little, 2=medium, 3=heavy)
+00:00:00.245 Default  Info    Water    = 0 (0=none, 1=some, 2=more, 3=swampy)
+00:00:00.245 Default  Info    Practice now in PRE_RACE state
+00:00:00.245 Default  Info    Race length : time=-60s, laps=3 (extra=3)
+00:00:00.246 Default  Info    Practice now in RACE_START state
+00:00:00.246 Default  Info    Starting Practice Practice session at Jarama
+Checking type of SIMU
+00:00:00.258 Default  Info    Loading module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/simplix/simplix.so
+00:00:00.262 Default  Info    Initialized module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/simplix/simplix.so (maxItf=1)
+00:00:00.263 Default  Info    Driver's name: Hinato Yamamoto
+00:00:00.268 Simplix  Info    #Brake repartition : 0.54
+00:00:00.268 Simplix  Info    #Default	params for car type: drivers/simplix/sc-cavallo-360/default.xml
+00:00:00.269 Simplix  Info    #No override	params for track (Pitting):	drivers/simplix/tracks/jarama.xml
+00:00:00.269 Simplix  Info    #No override	params for car type	with params	of track: drivers/simplix/sc-cavallo-360/jarama.xml
+00:00:00.269 Simplix  Info    #No override	params for car type	with params	of track and weather: drivers/simplix/sc-cavallo-360/jarama-0.xml
+00:00:00.269 Simplix  Info    #No override	params for car type	on track with params of	specific race type:	drivers/simplix/sc-cavallo-360/jarama-practice.xml
+00:00:00.269 Simplix  Info    #No override	params for driver on track with	params of specific race	type: drivers/simplix/0/jarama-practice.xml
+00:00:00.274 Simplix  Info    #=========================
+00:00:00.274 Simplix  Info    #Brake repartition : 0.54
+00:00:00.274 Simplix  Info    #Brake pressure	 : 18500000
+00:00:00.275 Simplix  Info    #=========================
+00:00:00.276 Simplix  Info    #Telemetrie Mode:	0
+00:00:00.276 Simplix  Info    #-------------------------------------------
+00:00:00.276 Simplix  Info    #Scale Bump: 0.4
+00:00:00.276 Simplix  Info    #Scale Bump Outer: 0.4
+00:00:00.276 Simplix  Info    #-------------------------------------------
+00:00:00.276 Simplix  Info    #Min speed first km 0
+00:00:00.277 Simplix  Info    #Car	has	TYC	no
+00:00:00.277 Simplix  Info    #Car	has	ABS	yes
+00:00:00.277 Simplix  Info    #Car	has	ESP	yes
+00:00:00.277 Simplix  Info    #Car	has	TCL	yes
+00:00:00.277 Simplix  Info    
+#>>>Skilling: Skill 0.0930945	oSkillGlobal 1	oSkillDriver 0.795918	oLookAhead 4.5 oLookAheadFactor 0.02 effSkill:1.09309
+
+00:00:00.281 Default  Info    1 driver(s) ready to race
+00:00:00.282 Default  Info    Tair in Simu = 297.446198 - Air Pressure in Simu = 101300.000000 - Air Density in Simu = 1.219000
+00:00:00.285 Default  Info    SimuV5 feature TCL SIMU on
+00:00:00.285 Default  Info    SimuV5 feature ABS SIMU on
+00:00:00.285 Default  Info    SimuV5 feature ESP IMU on
+00:00:00.288 Default  Info     # Car pressure tire simu = 199948.03
+00:00:00.289 Default  Info    SimuV4 MU = 1.300 - Topt = 80.00 - Tinit = 30.00 - wear = 1.10
+00:00:00.289 Default  Info     # Car pressure tire simu = 199948.03
+00:00:00.289 Default  Info    SimuV4 MU = 1.300 - Topt = 80.00 - Tinit = 30.00 - wear = 1.10
+00:00:00.289 Default  Info     # Car pressure tire simu = 199948.03
+00:00:00.289 Default  Info    SimuV4 MU = 1.300 - Topt = 80.00 - Tinit = 30.00 - wear = 1.10
+00:00:00.289 Default  Info     # Car pressure tire simu = 199948.03
+00:00:00.289 Default  Info    SimuV4 MU = 1.300 - Topt = 80.00 - Tinit = 30.00 - wear = 1.10
+00:00:00.289 Default  Info    Engine air Pressure = 1.01300001
+00:00:00.291 Default  Info     # Car simu setup Pressure simuReWheelReConfig = 199948.03
+00:00:00.291 Default  Info    SimuV4 MU = 1.300 - Topt = 80.00 - Tinit = 30.00 - wear = 1.10
+00:00:00.291 Default  Info     # Car simu setup Pressure simuReWheelReConfig = 199948.03
+00:00:00.291 Default  Info    SimuV4 MU = 1.300 - Topt = 80.00 - Tinit = 30.00 - wear = 1.10
+00:00:00.291 Default  Info     # Car simu setup Pressure simuReWheelReConfig = 199948.03
+00:00:00.291 Default  Info    SimuV4 MU = 1.300 - Topt = 80.00 - Tinit = 30.00 - wear = 1.10
+00:00:00.291 Default  Info     # Car simu setup Pressure simuReWheelReConfig = 199948.03
+00:00:00.291 Default  Info    SimuV4 MU = 1.300 - Topt = 80.00 - Tinit = 30.00 - wear = 1.10
+00:00:00.291 Default  Info    Cars per pit: 1
+00:00:00.292 Default  Info    
+00:00:00.292 Default  Info    Display mode : Results-only
+00:00:00.293 Simplix  Info    
+
+#>>> CarGearNbr: 7
+
+
+00:00:00.298 Simplix  Info    ############################
+00:00:00.298 Simplix  Info    #Brake repartition : 0.54
+00:00:00.298 Simplix  Info    #Brake pressure	 : 18500000
+00:00:00.298 Simplix  Info    ############################
+00:00:00.299 Simplix  Info    #Gear	change summary:
+00:00:00.299 Simplix  Info    #1:	Rpm: 8279(866.975)	-> Rpm:	0(0)
+00:00:00.299 Simplix  Info    #2:	Rpm: 8279(866.975)	-> Rpm:	0(0)
+00:00:00.299 Simplix  Info    #3:	Rpm: 8279(866.975)	-> Rpm:	0(0)
+00:00:00.299 Simplix  Info    #4:	Rpm: 8279(866.975)	-> Rpm:	0(0)
+00:00:00.299 Simplix  Info    #5:	Rpm: 8279(866.975)	-> Rpm:	0(0)
+00:00:01.485 Default  Info    Practice now in NETWORK_WAIT state
+00:00:01.485 Default  Info    Practice now in PRE RACE PAUSE state
+00:00:01.485 Default  Info    Practice now in RACE state
+00:00:01.486 Default  Info    Ready.
+00:00:01.509 Default  Info    Set.
+00:00:01.522 Default  Info    Go.
+0	- 40.2 km/h	: 2.36 sec
+0	- 60.2 km/h	: 3.13 sec
+0	- 80.4 km/h	: 3.97 sec
+0	- 100.2 km/h	: 5.02 sec
+0	- 120.2 km/h	: 6.14 sec
+0	- 140.1 km/h	: 7.60 sec
+0	- 160.1 km/h	: 20.52 sec
+0	- 180.1 km/h	: 51.17 sec
+0	- 200.1 km/h	: 105.52 sec
+0	- 220.0 km/h	: 108.47 sec
+00:00:01.856 Default  Info    Lap #1 completed.
+00:00:01.856 Default  Info    Practice at Jarama - Hinato Yamamoto (Cavallo 360)
+00:00:01.856 Default  Info    Rank    	Time          	Driver                     	Car
+00:00:01.856 Default  Info      1 	     01:48.883  	Hinato Yamamoto           	Cavallo 360          *
+0	- 240.1 km/h	: 112.21 sec
+00:00:02.189 Default  Info    Lap #2 completed.
+00:00:02.189 Default  Info    Practice at Jarama - Hinato Yamamoto (Cavallo 360)
+00:00:02.189 Default  Info    Rank    	Time          	Driver                     	Car
+00:00:02.189 Default  Info      1 	     01:44.551  	Hinato Yamamoto           	Cavallo 360          *
+00:00:02.589 Default  Info    Lap #3 completed.
+00:00:02.590 Default  Info    Practice at Jarama - Hinato Yamamoto (Cavallo 360)
+00:00:02.590 Default  Info    Rank    	Time          	Driver                     	Car
+00:00:02.590 Default  Info      1 	     01:44.538  	Hinato Yamamoto           	Cavallo 360          *
+00:00:02.590 Default  Info    Practice now in RACE_END state
+00:00:02.590 Default  Info    Terminating situation updater.
+00:00:02.594 Default  Info    Terminated module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/simplix/simplix.so
+00:00:02.597 Default  Info    Unloaded module /var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/lib/games/speed-dreams-2/drivers/simplix/simplix.so
+00:00:02.597 Default  Info    Practice now in POST_RACE state
+00:00:02.599 Default  Info    Practice now in EVENT_SHUTDOWN state
+00:00:02.599 Default  Info    Practice now in SHUTDOWN state
+00:00:02.600 Default  Info    Practice now in CONFIG state
+00:00:02.603 Default  Info    Shutting down StandardGame race engine.
+00:00:02.610 Default  Info    Exiting normally from Speed Dreams.
+wall=2.69 s

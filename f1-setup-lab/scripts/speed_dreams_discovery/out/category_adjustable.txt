@@ -1,0 +1,287 @@
+=== category Supercars.xml (adjustable)
+Car | mass | attnum | unit= kg | min= 800.0 | max= 2500 | val= 1250.0
+Car | GC height | attnum | unit= m | min= 0.15 | max= 1.0 | val= 0.25
+Car | front-rear weight repartition | attnum | unit= - | min= 0.3 | max= 0.7 | val= 0.5
+Car | front right-left weight repartition | attnum | unit= - | min= 0.3 | max= 0.7 | val= 0.5
+Car | rear right-left weight repartition | attnum | unit= - | min= 0.3 | max= 0.7 | val= 0.5
+Car | mass repartition coefficient | attnum | unit= - | min= 0.55 | max= 1.0 | val= 0.9
+Car | fuel tank | attnum | unit= l | min= 30.0 | max= 100.0 | val= 100.0
+Car | initial fuel | attnum | unit= l | min= 1.0 | max= 100.0 | val= 5.0
+Aerodynamics | Cx | attnum | unit= - | min= 0.20 | max= 1.0 | val= 0.38
+Aerodynamics | front area | attnum | unit= m2 | min= 1.0 | max= 3.0 | val= 2.085
+Aerodynamics | front Clift | attnum | unit= - | min= 0.0 | max= 1.0 | val= 0.6
+Aerodynamics | rear Clift | attnum | unit= - | min= 0.0 | max= 1.0 | val= 0.4
+Front Wing | area | attnum | unit= m2 | min= 0 | max= 0 | val= 0.0
+Rear Wing | area | attnum | unit= m2 | min= 0 | max= 0.0 | val= 0.0
+Engine | revs maxi | attnum | unit= rpm | min= 5000 | max= 10000 | val= 8000
+Engine | revs limiter | attnum | unit= rpm | min= 3000 | max= 10000 | val= 8000
+Engine | tickover | attnum | unit= rpm | min= 900 | max= 3000 | val= 900
+Engine | fuel cons factor | attnum | unit= - | min= 1.0 | max= 1.3 | val= 1.1
+Engine | torque def step | attnum | unit= rpm | min= 500 | max= 1000 | val= 1000
+Engine | inertia | attnum | unit= kg.m2 | min= 0.1 | max= 0.25 | val= 0.20
+Engine/data points/1 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 0
+Engine/data points/1 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 2000.0
+Engine/data points/2 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 1000
+Engine/data points/2 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 1473.0
+Engine/data points/3 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 2000
+Engine/data points/3 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 1355.0
+Engine/data points/4 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 3000
+Engine/data points/4 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 1275.0
+Engine/data points/5 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 4000
+Engine/data points/5 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 1145.0
+Engine/data points/6 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 5000
+Engine/data points/6 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 1000.0
+Engine/data points/7 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 6000
+Engine/data points/7 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 884.0
+Engine/data points/8 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 7000
+Engine/data points/8 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 799.0
+Engine/data points/9 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 8000
+Engine/data points/9 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 735.0
+Engine/data points/10 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 9000
+Engine/data points/10 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 686.0
+Engine/data points/11 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 10000
+Engine/data points/11 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 647.0
+Engine/data points/12 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 11000
+Engine/data points/12 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 971.0
+Engine/data points/13 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 12000
+Engine/data points/13 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 890.0
+Engine/data points/14 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 13000
+Engine/data points/14 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 821.0
+Engine/data points/15 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 14000
+Engine/data points/15 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 762.0
+Engine/data points/16 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 15000
+Engine/data points/16 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 712.0
+Engine/data points/17 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 16000
+Engine/data points/17 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 667.0
+Engine/data points/18 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 17000
+Engine/data points/18 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 628.0
+Engine/data points/19 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 18000
+Engine/data points/19 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 593.0
+Engine/data points/20 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 19000
+Engine/data points/20 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 562.0
+Engine/data points/21 | rpm | attnum | unit= rpm | min= 0 | max= 20000 | val= 20000
+Engine/data points/21 | Tq | attnum | unit= N.m | min= 0.0 | max= 2000.0 | val= 534.0
+Clutch | inertia | attnum | unit= kg.m2 | min= 0.1 | max= 0.2 | val= 0.10
+Gearbox | shift time | attnum | unit= s | min= 0.1 | max= 0.5 | val= 0.4
+Gearbox/gears/r | ratio | attnum | unit= - | min= -3 | max= 0 | val= -2.0
+Gearbox/gears/r | efficiency | attnum | unit= - | min= 0.9 | max= 1.0 | val= 1.0
+Gearbox/gears/1 | ratio | attnum | unit= - | min= 0 | max= 5 | val= 3.82
+Gearbox/gears/1 | efficiency | attnum | unit= - | min= 0.9 | max= 1.0 | val= 1.0
+Gearbox/gears/2 | ratio | attnum | unit= - | min= 0 | max= 5 | val= 2.15
+Gearbox/gears/2 | efficiency | attnum | unit= - | min= 0.9 | max= 1.0 | val= 1.0
+Gearbox/gears/3 | ratio | attnum | unit= - | min= 0 | max= 5 | val= 1.56
+Gearbox/gears/3 | efficiency | attnum | unit= - | min= 0.9 | max= 1.0 | val= 1.0
+Gearbox/gears/4 | ratio | attnum | unit= - | min= 0 | max= 5 | val= 1.21
+Gearbox/gears/4 | efficiency | attnum | unit= - | min= 0.9 | max= 1.0 | val= 1.0
+Gearbox/gears/5 | ratio | attnum | unit= - | min= 0 | max= 5 | val= 0.97
+Gearbox/gears/5 | efficiency | attnum | unit= - | min= 0.9 | max= 1.0 | val= 1.0
+Gearbox/gears/6 | ratio | attnum | unit= - | min= 0 | max= 5 | val= 0.75
+Gearbox/gears/6 | efficiency | attnum | unit= - | min= 0.9 | max= 1.0 | val= 1.0
+Steer | steer lock | attnum | unit= deg | min= 1 | max= 45 | val= 45
+Steer | max steer speed | attnum | unit= deg/s | min= 1 | max= 360 | val= 120
+Brake System | front-rear brake repartition | attnum | unit= - | min= 0.3 | max= 0.8 | val= 0.65
+Brake System | max pressure | attnum | unit= kPa | min= 100 | max= 50000 | val= 10000
+Brake System | emergency brake pressure | attnum | unit= kPa | min= 0 | max= 50000 | val= 5000
+Front Axle | xpos | attnum | unit= - | min= 0.5 | max= 2.5 | val= 1.104
+Rear Axle | xpos | attnum | unit= - | min= -2.5 | max= -0.5 | val= -1.469
+Rear Differential | ratio | attnum | unit= - | min= 0 | max= 10 | val= 3.444
+Rear Differential | efficiency | attnum | unit= - | min= .9 | max= 1.0 | val= 1.0
+Front Right Wheel | ypos | attnum | unit= m | min= -0.9 | max= -0.5 | val= -0.81
+Front Right Wheel | rim diameter | attnum | unit= in | min= 12 | max= 20 | val= 18.0
+Front Right Wheel | tire width | attnum | unit= mm | min= 135 | max= 335 | val= 335
+Front Right Wheel | tire height-width ratio | attnum | unit= - | min= 0.25 | max= 0.8 | val= .30
+Front Right Wheel | inertia | attnum | unit= kg.m2 | min= 1.0 | max= 3.0 | val= 1.2200
+Front Right Wheel | ride height | attnum | unit= mm | min= 100 | max= 300 | val= 100
+Front Right Wheel | toe | attnum | unit= deg | min= -1 | max= 1 | val= 0
+Front Right Wheel | pressure | attnum | unit= PSI | min= 20 | max= 55 | val= 45.0
+Front Right Wheel | stiffness | attnum | unit= - | min= 5.0 | max= 30.0 | val= 16.0
+Front Right Wheel | dynamic friction | attnum | unit= % | min= 30 | max= 90 | val= 50
+Front Right Wheel | rolling resistance | attnum | unit= - | min= 0.01 | max= 0.03 | val= 0.02
+Front Right Wheel | mu | attnum | unit= - | min= 0.05 | max= 1.5 | val= 1.3
+Front Left Wheel | ypos | attnum | unit= m | min= 0.5 | max= 0.9 | val= 0.81
+Front Left Wheel | rim diameter | attnum | unit= in | min= 12 | max= 20 | val= 18.0
+Front Left Wheel | tire width | attnum | unit= mm | min= 135 | max= 335 | val= 335
+Front Left Wheel | tire height-width ratio | attnum | unit= - | min= 0.25 | max= 0.8 | val= .30
+Front Left Wheel | inertia | attnum | unit= kg.m2 | min= 1.0 | max= 3.0 | val= 1.2200
+Front Left Wheel | ride height | attnum | unit= mm | min= 100 | max= 300 | val= 100
+Front Left Wheel | toe | attnum | unit= deg | min= -1 | max= 1 | val= 0
+Front Left Wheel | pressure | attnum | unit= PSI | min= 20 | max= 55 | val= 45.0
+Front Left Wheel | stiffness | attnum | unit= - | min= 5.0 | max= 30.0 | val= 16.0
+Front Left Wheel | dynamic friction | attnum | unit= % | min= 30 | max= 90 | val= 50
+Front Left Wheel | rolling resistance | attnum | unit= - | min= 0.01 | max= 0.03 | val= 0.02
+Front Left Wheel | mu | attnum | unit= - | min= 0.05 | max= 1.5 | val= 1.3
+Rear Right Wheel | ypos | attnum | unit= m | min= -0.9 | max= -0.5 | val= -0.81
+Rear Right Wheel | rim diameter | attnum | unit= in | min= 12 | max= 20 | val= 18.0
+Rear Right Wheel | tire width | attnum | unit= mm | min= 135 | max= 355 | val= 335
+Rear Right Wheel | tire height-width ratio | attnum | unit= - | min= 0.25 | max= 0.8 | val= .30
+Rear Right Wheel | inertia | attnum | unit= kg.m2 | min= 1.0 | max= 3.0 | val= 1.2200
+Rear Right Wheel | ride height | attnum | unit= mm | min= 100 | max= 300 | val= 100
+Rear Right Wheel | toe | attnum | unit= deg | min= -0.25 | max= 0.25 | val= 0
+Rear Right Wheel | pressure | attnum | unit= PSI | min= 20 | max= 55 | val= 45.0
+Rear Right Wheel | stiffness | attnum | unit= - | min= 5.0 | max= 30.0 | val= 16.0
+Rear Right Wheel | dynamic friction | attnum | unit= % | min= 30 | max= 90 | val= 50
+Rear Right Wheel | rolling resistance | attnum | unit= - | min= 0.01 | max= 0.03 | val= 0.02
+Rear Right Wheel | mu | attnum | unit= - | min= 0.05 | max= 1.5 | val= 1.3
+Rear Left Wheel | ypos | attnum | unit= m | min= 0.5 | max= 0.9 | val= 0.81
+Rear Left Wheel | rim diameter | attnum | unit= in | min= 12 | max= 20 | val= 18.0
+Rear Left Wheel | tire width | attnum | unit= mm | min= 135 | max= 355 | val= 335
+Rear Left Wheel | tire height-width ratio | attnum | unit= - | min= 0.25 | max= 0.8 | val= .30
+Rear Left Wheel | inertia | attnum | unit= kg.m2 | min= 1.0 | max= 3.0 | val= 1.2200
+Rear Left Wheel | ride height | attnum | unit= mm | min= 100 | max= 300 | val= 100
+Rear Left Wheel | toe | attnum | unit= deg | min= -0.25 | max= 0.25 | val= 0
+Rear Left Wheel | pressure | attnum | unit= PSI | min= 20 | max= 55 | val= 45.0
+Rear Left Wheel | stiffness | attnum | unit= - | min= 5.0 | max= 30.0 | val= 16.0
+Rear Left Wheel | dynamic friction | attnum | unit= % | min= 30 | max= 90 | val= 50
+Rear Left Wheel | rolling resistance | attnum | unit= - | min= 0.01 | max= 0.03 | val= 0.02
+Rear Left Wheel | mu | attnum | unit= - | min= 0.05 | max= 1.5 | val= 1.3
+Front Anti-Roll Bar | spring | attnum | unit= kN/m | min= 0 | max= 90 | val= 0
+Front Anti-Roll Bar | suspension course | attnum | unit= m | min= 0 | max= 0.55 | val= 0.2
+Front Anti-Roll Bar | bellcrank | attnum | unit= - | min= 1 | max= 5 | val= 1.0
+Rear Anti-Roll Bar | spring | attnum | unit= kN/m | min= 0 | max= 90 | val= 0
+Rear Anti-Roll Bar | suspension course | attnum | unit= m | min= 0 | max= 0.55 | val= 0.2
+Rear Anti-Roll Bar | bellcrank | attnum | unit= - | min= 1 | max= 5 | val= 1.0
+Front Right Suspension | spring | attnum | unit= kN/m | min= 10 | max= 90 | val= 60
+Front Right Suspension | suspension course | attnum | unit= m | min= 0 | max= 0.3 | val= 0.2
+Front Right Suspension | bellcrank | attnum | unit= - | min= 1.0 | max= 5 | val= 1.0
+Front Right Suspension | packers | attnum | unit= mm | min= 0 | max= 10 | val= 0
+Front Right Suspension | slow bump | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 4
+Front Right Suspension | slow rebound | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 8
+Front Right Suspension | fast bump | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 1
+Front Right Suspension | fast rebound | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 2
+Front Left Suspension | spring | attnum | unit= kN/m | min= 10 | max= 90 | val= 60
+Front Left Suspension | suspension course | attnum | unit= m | min= 0 | max= 0.3 | val= 0.2
+Front Left Suspension | bellcrank | attnum | unit= - | min= 1.0 | max= 5 | val= 1.0
+Front Left Suspension | packers | attnum | unit= mm | min= 0 | max= 10 | val= 0
+Front Left Suspension | slow bump | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 4
+Front Left Suspension | slow rebound | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 8
+Front Left Suspension | fast bump | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 1
+Front Left Suspension | fast rebound | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 2
+Rear Right Suspension | spring | attnum | unit= kN/m | min= 10 | max= 90 | val= 50
+Rear Right Suspension | suspension course | attnum | unit= m | min= 0 | max= 0.3 | val= 0.2
+Rear Right Suspension | bellcrank | attnum | unit= - | min= 1.0 | max= 5 | val= 1.0
+Rear Right Suspension | packers | attnum | unit= mm | min= 0 | max= 10 | val= 0
+Rear Right Suspension | slow bump | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 4
+Rear Right Suspension | slow rebound | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 8
+Rear Right Suspension | fast bump | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 1
+Rear Right Suspension | fast rebound | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 2
+Rear Left Suspension | spring | attnum | unit= kN/m | min= 10 | max= 90 | val= 50
+Rear Left Suspension | suspension course | attnum | unit= m | min= 0 | max= 0.3 | val= 0.2
+Rear Left Suspension | bellcrank | attnum | unit= - | min= 1.0 | max= 5 | val= 1.0
+Rear Left Suspension | packers | attnum | unit= mm | min= 0 | max= 10 | val= 0
+Rear Left Suspension | slow bump | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 4
+Rear Left Suspension | slow rebound | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 8
+Rear Left Suspension | fast bump | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 1
+Rear Left Suspension | fast rebound | attnum | unit= kN/m/s | min= 0 | max= 20 | val= 2
+Front Right Brake | disk diameter | attnum | unit= mm | min= 100 | max= 380 | val= 380
+Front Right Brake | piston area | attnum | unit= cm2 | min= 25 | max= 80 | val= 50
+Front Right Brake | mu | attnum | unit= - | min= 0.1 | max= 0.5 | val= 0.45
+Front Right Brake | inertia | attnum | unit= kg.m2 | min= 0.05 | max= 0.18 | val= 0.1241
+Front Left Brake | disk diameter | attnum | unit= mm | min= 100 | max= 380 | val= 380
+Front Left Brake | piston area | attnum | unit= cm2 | min= 25 | max= 80 | val= 50
+Front Left Brake | mu | attnum | unit= - | min= 0.1 | max= 0.5 | val= 0.45
+Front Left Brake | inertia | attnum | unit= kg.m2 | min= 0.05 | max= 0.18 | val= 0.1241
+Rear Right Brake | disk diameter | attnum | unit= mm | min= 100 | max= 380 | val= 280
+Rear Right Brake | piston area | attnum | unit= cm2 | min= 20 | max= 80 | val= 50
+Rear Right Brake | mu | attnum | unit= - | min= 0.1 | max= 0.5 | val= 0.45
+Rear Right Brake | inertia | attnum | unit= kg.m2 | min= 0.05 | max= 0.18 | val= 0.1
+Rear Left Brake | disk diameter | attnum | unit= mm | min= 100 | max= 380 | val= 280
+Rear Left Brake | piston area | attnum | unit= cm2 | min= 20 | max= 80 | val= 50
+Rear Left Brake | mu | attnum | unit= - | min= 0.1 | max= 0.5 | val= 0.45
+Rear Left Brake | inertia | attnum | unit= kg.m2 | min= 0.05 | max= 0.18 | val= 0.1
+=== DEBUG2.xml head
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    file          : /DEBUG2
+    created       : 2026-11-28 10:41:45
+    last modified : 2026-11-28 10:41:45
+    copyright     : (C) 2010-2014 WDB
+
+    SVN version   : $Id:$
+-->
+<!--    This program is free software; you can redistribute it and/or modify  -->
+<!--    it under the terms of the GNU General Public License as published by  -->
+<!--    the Free Software Foundation; either version 2 of the License, or     -->
+<!--    (at your option) any later version.                                   -->
+<!DOCTYPE params SYSTEM "params.dtd">
+
+
+<params name="DEBUG">
+  <section name="Car">
+    <attstr name="category" val="Supercars"/>
+    <attnum name="mass" unit="kg" min="1360" max="1360" val="1360"/>
+    <attnum name="GC height" unit="m" min="0.25" max="0.25" val="0.25"/>
+    <attnum name="front-rear weight repartition" min="0.44" max="0.44" val="0.44"/>
+    <attnum name="front right-left weight repartition" min="0.5" max="0.5" val="0.5"/>
+    <attnum name="rear right-left weight repartition" min="0.5" max="0.5" val="0.5"/>
+    <attnum name="mass repartition coefficient" min="0.8" max="0.8" val="0.8"/>
+    <attnum name="fuel tank" unit="l" min="95" max="95" val="95"/>
+    <attnum name="initial fuel" min="9.42514" max="9.42514" val="9.42514"/>
+    <attnum name="body length" unit="m" min="4.45" max="4.45" val="4.45"/>
+    <attnum name="body width" unit="m" min="1.922" max="1.922" val="1.922"/>
+    <attnum name="body height" unit="m" min="1.2" max="1.2" val="1.2"/>
+    <attnum name="overall length" unit="m" min="4.45" max="4.45" val="4.45"/>
+    <attnum name="overall width" unit="m" min="2.05" max="2.05" val="2.05"/>
+    <section name="Features">
+      <attstr name="shifting aero coordinate" in="yes,no" val="yes"/>
+      <attstr name="tire temperature and degradation" in="yes,no" val="yes"/>
+      <attstr name="enable abs" in="yes,no" val="yes"/>
+      <attstr name="enable tcl" in="yes,no" val="yes"/>
+      <attstr name="enable esp" in="yes,no" val="yes"/>
+    </section>
+
+=== model sections
+      6 <section name="1"
+      5 <section name="2"
+      4 <section name="6"
+      4 <section name="5"
+      4 <section name="4"
+      4 <section name="3"
+      3 <section name="9"
+      3 <section name="8"
+      3 <section name="7"
+      3 <section name="11"
+      3 <section name="10"
+      2 <section name="Driver"
+      1 <section name="r"
+      1 <section name="gears"
+      1 <section name="data points"
+      1 <section name="Steer"
+      1 <section name="Steer Wheel"
+      1 <section name="Sound"
+      1 <section name="Rear Wing"
+      1 <section name="Rear Right Wheel"
+      1 <section name="Rear Right Suspension"
+      1 <section name="Rear Right Brake"
+      1 <section name="Rear Left Wheel"
+      1 <section name="Rear Left Suspension"
+      1 <section name="Rear Left Brake"
+      1 <section name="Rear Differential"
+      1 <section name="Rear Axle"
+      1 <section name="Rear Anti-Roll Bar"
+      1 <section name="Ranges"
+      1 <section name="Light"
+      1 <section name="Graphic Objects"
+      1 <section name="Gearbox"
+      1 <section name="Front Wing"
+      1 <section name="Front Right Wheel"
+      1 <section name="Front Right Suspension"
+      1 <section name="Front Right Brake"
+      1 <section name="Front Left Wheel"
+      1 <section name="Front Left Suspension"
+      1 <section name="Front Left Brake"
+      1 <section name="Front Differential"
+      1 <section name="Front Axle"
+      1 <section name="Front Anti-Roll Bar"
+      1 <section name="Features"
+      1 <section name="Exhaust"
+      1 <section name="Engine"
+      1 <section name="Drivetrain"
+      1 <section name="Clutch"
+      1 <section name="Car"
+      1 <section name="Brake System"
+      1 <section name="Bonnet"
+      1 <section name="Aerodynamics"
+      1 <section name="15"
+      1 <section name="14"
+      1 <section name="13"
+      1 <section name="12"

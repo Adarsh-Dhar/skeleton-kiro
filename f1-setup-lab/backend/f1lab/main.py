@@ -10,13 +10,13 @@ from db.config import resolve_db_url
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="F1 SETUP LAB - real historical Formula 1 sessions from OpenF1")
+    p = argparse.ArgumentParser(description="F1 SETUP LAB")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8001)
     a = p.parse_args()
     from f1lab.api.app import create_app
 
-    print(f"F1 SETUP LAB on http://{a.host}:{a.port}  (root database: {resolve_db_url()}; set TRIALFORGE_DB to change)  - historical F1 data from OpenF1")
+    print(f"F1 SETUP LAB on http://{a.host}:{a.port}  (root database: {resolve_db_url()}; set TRIALFORGE_DB to change)")
     uvicorn.run(create_app(), host=a.host, port=a.port, log_level="warning")
 
 

@@ -1,0 +1,461 @@
+{
+  "description": "Routes of the unmodified F1 SETUP LAB app (baseline before f1-speed-dreams-simulation).",
+  "route_count": 55,
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/demo/{name}.csv",
+      "name": "demo",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/experiments",
+      "name": "list_experiments",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/experiments",
+      "name": "create_experiment",
+      "status_code": 201,
+      "request_schema": "ExperimentRequest",
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/experiments/{exp_id}",
+      "name": "get_experiment",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/experiments/{exp_id}/analysis",
+      "name": "analysis",
+      "status_code": 200,
+      "request_schema": "AnalysisRequest|null",
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/experiments/{exp_id}/cancel",
+      "name": "cancel",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/experiments/{exp_id}/execute",
+      "name": "execute",
+      "status_code": 202,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/experiments/{exp_id}/export/{kind}.csv",
+      "name": "export",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/experiments/{exp_id}/optimise/apply",
+      "name": "apply",
+      "status_code": 202,
+      "request_schema": "OptimiseRequest|null",
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/experiments/{exp_id}/optimise/history",
+      "name": "history",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/experiments/{exp_id}/optimise/suggest",
+      "name": "suggest",
+      "status_code": 200,
+      "request_schema": "OptimiseRequest|null",
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/experiments/{exp_id}/recommendation",
+      "name": "recommendation",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/experiments/{exp_id}/report",
+      "name": "report",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/experiments/{exp_id}/report.html",
+      "name": "report_html",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": "string"
+    },
+    {
+      "method": "GET",
+      "path": "/api/experiments/{exp_id}/report.json",
+      "name": "report_json",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/experiments/{exp_id}/retry",
+      "name": "retry",
+      "status_code": 202,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/experiments/{exp_id}/runs",
+      "name": "get_runs",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/experiments/{exp_id}/runs/{run_id}/telemetry",
+      "name": "attach_telemetry",
+      "status_code": 200,
+      "request_schema": "TelemetryRequest",
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/experiments/{exp_id}/telemetry",
+      "name": "telemetry",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/frontend-build",
+      "name": "frontend_build",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "name": "health",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/historical/compare-sessions",
+      "name": "hist_compare_sessions",
+      "status_code": 200,
+      "request_schema": "SeasonCompareRequest",
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/historical/csv/preview",
+      "name": "hist_csv_preview",
+      "status_code": 200,
+      "request_schema": "object",
+      "response_schema": "CsvPreviewResponse"
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/csv/session-exists",
+      "name": "hist_csv_session_exists",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": "CsvSessionExistsResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/historical/csv/validate",
+      "name": "hist_csv_validate",
+      "status_code": 200,
+      "request_schema": "CsvValidateRequest",
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/drivers",
+      "name": "hist_drivers",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/event-sessions",
+      "name": "hist_event_sessions",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/events",
+      "name": "hist_events",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/historical/import",
+      "name": "hist_import",
+      "status_code": 202,
+      "request_schema": "HistoricalImportRequest",
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/imports",
+      "name": "hist_imports",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/imports/{import_id}",
+      "name": "hist_import_status",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/historical/imports/{import_id}/cancel",
+      "name": "hist_import_cancel",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/historical/imports/{import_id}/decision",
+      "name": "hist_import_decision",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/historical/imports/{import_id}/retry",
+      "name": "hist_import_retry",
+      "status_code": 202,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/historical/openf1/cache",
+      "name": "hist_openf1_cache_clear",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/openf1/cache",
+      "name": "hist_openf1_cache",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions",
+      "name": "hist_list_sessions",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/historical/sessions/{session_id}",
+      "name": "hist_delete_session",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}",
+      "name": "hist_session",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/historical/sessions/{session_id}/compare",
+      "name": "hist_compare",
+      "status_code": 200,
+      "request_schema": "HistoricalCompareRequest",
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/datasets/{name}",
+      "name": "hist_dataset",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/drivers",
+      "name": "hist_session_drivers",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/export.csv",
+      "name": "hist_export_csv",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/laps",
+      "name": "hist_laps",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/mini-sectors",
+      "name": "hist_mini_sectors",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/position",
+      "name": "hist_position",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/report.html",
+      "name": "hist_report_html",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": "string"
+    },
+    {
+      "method": "POST",
+      "path": "/api/historical/sessions/{session_id}/setup-link",
+      "name": "setup_link",
+      "status_code": 201,
+      "request_schema": "SetupLinkRequest",
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/setup-link/options",
+      "name": "setup_link_options",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/telemetry",
+      "name": "hist_telemetry",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/track-map",
+      "name": "hist_track_map",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/tyre-degradation",
+      "name": "hist_tyre_degradation",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/historical/sessions/{session_id}/weather",
+      "name": "hist_weather",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/meta",
+      "name": "meta",
+      "status_code": 200,
+      "request_schema": null,
+      "response_schema": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/telemetry/preview",
+      "name": "telemetry_preview",
+      "status_code": 200,
+      "request_schema": "TelemetryRequest",
+      "response_schema": null
+    }
+  ],
+  "meta_keys": [
+    "default_factors",
+    "factors",
+    "first_year",
+    "methods",
+    "modes",
+    "modules",
+    "notice",
+    "notices",
+    "optimisers",
+    "provider",
+    "telemetry_columns",
+    "trialforge_version",
+    "version"
+  ]
+}

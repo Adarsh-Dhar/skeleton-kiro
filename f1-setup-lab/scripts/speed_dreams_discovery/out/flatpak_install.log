@@ -1,0 +1,36 @@
+WARNING: The requested image's platform (linux/amd64) does not match the detected host platform (linux/arm64/v8) and no specific platform was requested
+Info: org.freedesktop.Platform is end-of-life, with reason: org.freedesktop.Platform 24.08 is no longer receiving fixes and security updates. Please update to a supported runtime version.
+Info: org.freedesktop.Platform.Locale is end-of-life, with reason: org.freedesktop.Platform 24.08 is no longer receiving fixes and security updates. Please update to a supported runtime version.
+Info: org.freedesktop.Platform.GL.default is end-of-life, with reason: org.freedesktop.Platform 24.08 is no longer receiving fixes and security updates. Please update to a supported runtime version.
+Info: org.freedesktop.Platform.GL.default is end-of-life, with reason: org.freedesktop.Platform 24.08 is no longer receiving fixes and security updates. Please update to a supported runtime version.
+Installing runtime/org.freedesktop.Platform.GL.default/x86_64/24.08
+Installing runtime/org.freedesktop.Platform.GL.default/x86_64/24.08extra
+Installing runtime/org.freedesktop.Platform.Locale/x86_64/24.08
+Installing runtime/org.freedesktop.Platform.openh264/x86_64/2.5.1
+Warning: Failed to install org.freedesktop.Platform.openh264: While downloading http://ciscobinary.openh264.org/libopenh264-2.5.1-linux64.7.so.bz2: While fetching http://ciscobinary.openh264.org/libopenh264-2.5.1-linux64.7.so.bz2: [28] Timeout was reached
+Installing runtime/org.freedesktop.Platform/x86_64/24.08
+Installing app/org.speed_dreams.SpeedDreams/x86_64/stable
+bwrap: Can't open source /: Function not implemented
+bwrap: Can't open source /: Function not implemented
+bwrap: Can't open source /: Function not implemented
+
+Speed Dreams - Speed Dreams is a 3d cross-platform, open source motorsport
+simulation and racing game
+
+          ID: org.speed_dreams.SpeedDreams
+         Ref: app/org.speed_dreams.SpeedDreams/x86_64/stable
+        Arch: x86_64
+      Branch: stable
+     Version: 2.4.2
+     License: GPL-2.0+ and GPL-3.0
+      Origin: flathub
+  Collection: org.flathub.Stable
+Installation: system
+   Installed: 210.8?MB
+     Runtime: org.freedesktop.Platform/x86_64/24.08
+         Sdk: org.freedesktop.Sdk/x86_64/24.08
+
+      Commit: 12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940
+      Parent: d4b0aaec366e2f603e7ce66292adeb605739f7c134c4185aa1ab0157aa7498bd
+     Subject: Merge pull request #19 from son-link/master (0c9732727711)
+        Date: 2025-06-18 05:38:37 +0000

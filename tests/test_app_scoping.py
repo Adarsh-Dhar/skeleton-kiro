@@ -1,5 +1,5 @@
-"""Both apps share one database file. Each app only sees its own experiments (F1 SETUP LAB also stores OpenF1 historical
-sessions), and neither app touches the other's data."""
+"""Both apps share one database file. Each app only sees its own experiments (F1 SETUP LAB stores only its synthetic
+experiments), and neither app touches the other's data."""
 from __future__ import annotations
 
 import time
@@ -33,7 +33,7 @@ def _wait(client, exp_id, timeout=60):
 
 
 def _foreign_experiment(path, eid):
-    """An experiment owned by F1 SETUP LAB in the same file, as one stored before F1 kept only historical data would be."""
+    """An experiment owned by F1 SETUP LAB in the same file, as one stored by an earlier version would be."""
     with TestClient(create_ww(path)) as ww:
         assert ww.post("/api/experiments", json={**BODY, "experiment_id": eid}).status_code == 201
     with create_db_engine(path).begin() as c:
@@ -69,7 +69,6 @@ def test_both_apps_run_on_one_file_without_touching_each_other(path):
         assert ww.post("/api/experiments", json={**BODY, "experiment_id": "ww-run"}).status_code == 201
         assert ww.post("/api/experiments/ww-run/execute").status_code == 202
         assert _wait(ww, "ww-run")["counts"]["completed"] > 0
-        assert f1.get("/api/historical/sessions").json() == []  # F1 keeps historical sessions, not experiments
         assert f1.get("/api/experiments").json() == []  # F1 has its own experiments; WATTWISE's are not listed
         assert f1.get("/api/experiments/ww-run").status_code == 404
     with TestClient(create_f1(path)), TestClient(create_ww(path)) as ww:  # restart: nothing lost, nothing claimed by F1

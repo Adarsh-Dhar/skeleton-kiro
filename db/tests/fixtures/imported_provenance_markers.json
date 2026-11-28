@@ -1,0 +1,116 @@
+{
+  "_comment": "Recorded for task 1.5 from f1-setup-lab/backend/f1lab/services/lab.py, f1lab/__init__.py and f1lab/adapters/telemetry.py before they are deleted. Migration_16 relabelling must rely on this.",
+  "labels": {
+    "LABEL_SYNTHETIC": "SYNTHETIC",
+    "LABEL_IMPORTED": "IMPORTED TELEMETRY",
+    "LABEL_MIXED": "MIXED (SYNTHETIC + IMPORTED)"
+  },
+  "storage": {
+    "table": "measurements",
+    "columns": ["measurement_id", "run_id", "experiment_id", "metric", "payload_json"],
+    "payload_json_keys": ["measurement_id", "run_id", "metric", "value", "unit", "timestamp", "quality_flags", "raw_value", "raw_unit", "source", "channel", "metadata"],
+    "note": "The marker lives in payload_json.metadata (JSON). Neither the label strings nor a 'provenance' column are stored per measurement; labels are derived at read time. No imported measurement rows exist in data/trialforge.db or its backups (all 460 rows are synthetic), so the imported example below is built from the code path, not copied from a database row."
+  },
+  "markers": {
+    "synthetic_measurement": {
+      "payload_json.metadata.synthetic": true,
+      "payload_json.metadata.imported": "absent in simulator rows (read as false)",
+      "payload_json.source": "f1lab-synthetic-simulator v1"
+    },
+    "imported_measurement": {
+      "payload_json.metadata.imported": true,
+      "payload_json.metadata.synthetic": false,
+      "payload_json.metadata.provenance_status": "USER UPLOADED — UNVERIFIED",
+      "payload_json.source": "csv:<filename>   (CSV upload) | setup_link:<session_id>   (Setup_Link from a historical session)",
+      "also_present": ["metadata.lap", "metadata.original_filename", "metadata.file_hash", "metadata.column_mapping", "metadata.units", "metadata.timestamp_raw or metadata.timestamp_unavailable"]
+    },
+    "run_rule": "_run_imported(run) is true when ANY measurement of the run has metadata.imported truthy (lab.py line 56-58).",
+    "experiment_rule": "_provenance(): among COMPLETED runs only. imported and synthetic runs both present -> LABEL_MIXED; only imported -> LABEL_IMPORTED; only synthetic -> LABEL_SYNTHETIC; none -> LABEL_SYNTHETIC (mode decides notice).",
+    "relabel_predicate_imported_run": "runs.experiment_id = X AND EXISTS (measurements m WHERE m.run_id = runs.run_id AND json_extract(m.payload_json, '$.metadata.imported') IN (1, 'true'))",
+    "relabel_predicate_mixed_experiment": "experiment has at least one COMPLETED run satisfying the imported predicate AND at least one COMPLETED run not satisfying it",
+    "provenance_status_values": {
+      "PROVENANCE_USER": "USER UPLOADED — UNVERIFIED",
+      "PROVENANCE_DEMO": "SYNTHETIC DEMO — generated test data (synthetic=true, imported=false)",
+      "PROVENANCE_OPENF1": "OPENF1 — external provider"
+    }
+  },
+  "csv_export_marker": {
+    "function": "LabService._with_source(text, label_of)",
+    "behaviour": "appends a column named 'source' as the LAST column to the SDK CSV; value is the label string; CRLF line endings",
+    "runs_csv": "source = LABEL_IMPORTED if the run is imported else LABEL_SYNTHETIC (never LABEL_MIXED per run)",
+    "effects_csv": "source = experiment-level _provenance() label, so it can be LABEL_MIXED",
+    "measurements_csv": "ReportEngine.measurements_csv already has its own per-measurement 'source' column (the measurement.source string, not a label)"
+  },
+  "run_row_api_keys": {
+    "imported": "bool",
+    "source_label": "LABEL_IMPORTED or LABEL_SYNTHETIC"
+  },
+  "detail_api_keys": {
+    "source_label": "experiment label (can be MIXED)",
+    "source_counts": {"synthetic": "int", "imported": "int"}
+  },
+  "examples": {
+    "imported": {
+      "measurements_row": {
+        "measurement_id": "00000000-0000-4000-8000-000000000001",
+        "run_id": "run-imported-1",
+        "experiment_id": "f1-example01",
+        "metric": "lap_time",
+        "payload_json": {
+          "measurement_id": "00000000-0000-4000-8000-000000000001",
+          "run_id": "run-imported-1",
+          "metric": "lap_time",
+          "value": 92.481,
+          "unit": "seconds",
+          "timestamp": "2026-05-01T13:01:30Z",
+          "quality_flags": [],
+          "raw_value": null,
+          "raw_unit": null,
+          "source": "csv:laps.csv",
+          "channel": null,
+          "metadata": {
+            "synthetic": false,
+            "imported": true,
+            "provenance_status": "USER UPLOADED — UNVERIFIED",
+            "lap": 1,
+            "timestamp_raw": "2026-05-01T13:01:30Z",
+            "original_filename": "laps.csv",
+            "file_hash": "<sha256 of csv text>",
+            "column_mapping": {"lap_number": "lap_number", "lap_time_s": "lap_time_s", "timestamp": "timestamp"},
+            "units": {"time": "seconds"}
+          }
+        }
+      },
+      "runs_csv_row": {"run_id": "run-imported-1", "...": "SDK columns", "source": "IMPORTED TELEMETRY"}
+    },
+    "mixed": {
+      "description": "Mixed is an experiment-level label, not stored on any row. Example: experiment f1-example02 with two COMPLETED runs, one synthetic and one imported.",
+      "experiment_runs": [
+        {"run_id": "run-synth-1", "status": "completed", "measurement_metadata": {"synthetic": true, "lap": 1}, "source": "f1lab-synthetic-simulator v1"},
+        {"run_id": "run-imported-2", "status": "completed", "measurement_metadata": {"synthetic": false, "imported": true, "provenance_status": "USER UPLOADED — UNVERIFIED", "lap": 1}, "source": "csv:laps.csv"}
+      ],
+      "detail_api": {"source_label": "MIXED (SYNTHETIC + IMPORTED)", "source_counts": {"synthetic": 1, "imported": 1}},
+      "effects_csv_row": {"factor": "<effect row from SDK>", "...": "SDK columns", "source": "MIXED (SYNTHETIC + IMPORTED)"},
+      "runs_csv_rows": [
+        {"run_id": "run-synth-1", "...": "SDK columns", "source": "SYNTHETIC"},
+        {"run_id": "run-imported-2", "...": "SDK columns", "source": "IMPORTED TELEMETRY"}
+      ]
+    }
+  },
+  "historical_tables": {
+    "found_in": ["db/models/f1.py", "db/migrations/versions.py"],
+    "tables": [
+      {"table": "f1_hist_session", "migration": 2, "model": "db/models/f1.py"},
+      {"table": "f1_hist_frame", "migration": 2, "model": "db/models/f1.py"},
+      {"table": "f1_hist_lap", "migration": 2, "model": "db/models/f1.py (_frame_table)"},
+      {"table": "f1_hist_weather", "migration": 2, "model": "db/models/f1.py (_frame_table)"},
+      {"table": "f1_hist_telemetry", "migration": 2, "model": "db/models/f1.py (_frame_table)"},
+      {"table": "f1_hist_position", "migration": 2, "model": "db/models/f1.py (_frame_table)"},
+      {"table": "f1_import_job", "migration": 3, "model": "db/models/f1.py"},
+      {"table": "f1_hist_dataset", "migration": 7, "model": "db/models/f1.py"},
+      {"table": "f1_csv_upload", "migration": 14, "model": "db/models/f1.py"},
+      {"table": "f1_hist_column_mapping", "migration": 15, "model": "db/models/f1.py"}
+    ],
+    "not_historical": "f1_udp_recording, f1_udp_packet, f1_stint_evidence, f1_stint_telemetry, f1_probe_report, f1_setup_mapping_confirmation are Game_Data tables created by db/migrations/game_data.py; db/migrations/game_data.py states f1_hist_* and f1_import_job are not touched by its cleanup."
+  }
+}

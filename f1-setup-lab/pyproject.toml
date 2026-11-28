@@ -5,17 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "f1-setup-lab"
 version = "2.1.0"
-description = "F1 SETUP LAB: Setup Engineering and Historical F1 workspaces, built on the TRIALFORGE SDK, with real historical data from OpenF1"
+description = "F1 SETUP LAB: Setup Engineering workspace, built on the TRIALFORGE SDK"
 requires-python = ">=3.11"
 dependencies = [
   "trialforge-core>=0.2.0,<0.3",   # TRIALFORGE SDK (installed from the SDK wheel)
   "fastapi>=0.110",
   "uvicorn>=0.29",
-  "python-multipart>=0.0.9",       # multipart upload for the CSV import endpoints
   "sqlalchemy>=2",
-  "pandas>=2",
-  "numpy>=1.26",
-  "certifi>=2024",                 # CA bundle for HTTPS to api.openf1.org (python.org builds on macOS ship without one)
 ]
 
 [project.optional-dependencies]
@@ -29,7 +25,7 @@ where = ["backend"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-markers = ["slow: long-running tests (CSV lifecycle)"]
+markers = ["slow: long-running tests"]
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
@@ -44,6 +40,3 @@ ignore = ["E501"]
 [tool.ruff.lint.isort]
 known-first-party = ["f1lab", "db"]
 
-[tool.ruff.lint.per-file-ignores]
-# explicit == True/False on pandas nullable booleans is intentional in the tests
-"tests/*.py" = ["E712"]

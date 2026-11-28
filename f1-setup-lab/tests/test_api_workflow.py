@@ -1,4 +1,4 @@
-"""API-level tests of the complete F1 workflow, validation, failures, constraints, telemetry and persistence."""
+"""API-level tests of the complete F1 workflow, validation, failures, constraints and persistence."""
 
 import asyncio
 import csv
@@ -168,60 +168,9 @@ def test_cancel_stops_remaining_runs(make_experiment, client):
 
 
 def test_unknown_ids_return_404(client):
-    for path in ("/api/experiments/nope", "/api/experiments/nope/runs", "/api/experiments/nope/telemetry"):
+    for path in ("/api/experiments/nope", "/api/experiments/nope/runs"):
         assert client.get(path).status_code == 404
     assert client.post("/api/experiments/nope/execute").status_code == 404
-    assert client.get("/api/demo/other.csv").status_code == 404
-
-
-# --------------------------------------------------------------------------------- telemetry
-def test_telemetry_preview_converts_units_and_flags_the_slow_lap(client):
-    s = client.get("/api/demo/telemetry.csv").text
-    ms = client.get("/api/demo/telemetry_ms.csv").text
-    a = client.post("/api/telemetry/preview", json={"csv": s}).json()
-    b = client.post("/api/telemetry/preview", json={"csv": ms, "time_unit": "ms"}).json()
-    assert a["summary"]["laps"] == 8 == b["summary"]["laps"] and a["summary"]["outlier_laps"] == [5] == b["summary"]["outlier_laps"]
-    assert b["summary"]["unit_converted"] and not a["summary"]["unit_converted"]
-    assert [lap["lap_time"] for lap in b["laps"]] == pytest.approx([lap["lap_time"] for lap in a["laps"]], abs=1e-3)
-    assert a["summary"]["best_lap"] < a["summary"]["mean_lap"] and "outlier" in a["laps"][4]["flags"]["lap_time"]
-
-
-def test_telemetry_preview_problems_are_reported_not_fatal(client):
-    r = client.post("/api/telemetry/preview", json={"csv": "lap,sector_1,sector_2\n1,1,1\n"}).json()
-    assert r["laps"] == [] and "missing required column" in r["errors"][0]
-    r = client.post("/api/telemetry/preview", json={"csv": "sector_1,sector_2,sector_3\n27,31,21\nbad,1,1\n"}).json()
-    assert len(r["laps"]) == 1 and len(r["errors"]) == 1
-    assert client.post("/api/telemetry/preview", json={"csv": "x", "time_unit": "h"}).status_code == 422
-
-
-def test_recorded_telemetry_can_replace_a_simulated_run(make_experiment, client):
-    d = make_experiment(design={"method": "ofat", "replicates": 1})
-    run = d["runs"][0]["run_id"]
-    csvtext = client.get("/api/demo/telemetry_ms.csv").text
-    r = client.post(f"/api/experiments/{d['id']}/runs/{run}/telemetry", json={"csv": csvtext, "time_unit": "ms", "filename": "session.csv"})
-    assert r.status_code == 200
-    row = r.json()["run"]
-    assert row["status"] == "completed" and row["imported"] is True and row["feasible"] is True and 80 < row["outcomes"]["lap_time"] < 82
-    tel = [t for t in client.get(f"/api/experiments/{d['id']}/telemetry").json() if t["run_id"] == run][0]
-    assert tel["synthetic"] is False and tel["source"] == "csv:session.csv" and len(tel["laps"]) == 8 and tel["laps"][4]["outlier"]
-    assert (
-        client.post(f"/api/experiments/{d['id']}/runs/{run}/telemetry", json={"csv": csvtext}).status_code == 409
-    )  # completed runs are immutable
-    assert client.post(f"/api/experiments/{d['id']}/runs/nope/telemetry", json={"csv": csvtext}).status_code == 404
-    other = d["runs"][1]["run_id"]
-    client.post(f"/api/experiments/{d['id']}/execute")  # the rest are simulated; the imported run is untouched
-    final = wait_done(client, d["id"])
-    assert final["counts"]["completed"] == final["runs_total"] and [r["imported"] for r in final["runs"]].count(True) == 1 and other
-
-
-def test_import_missing_required_stability_fails_the_run_instead_of_faking_data(make_experiment, client):
-    d = make_experiment(design={"method": "ofat", "replicates": 1})
-    run = d["runs"][0]["run_id"]
-    r = client.post(
-        f"/api/experiments/{d['id']}/runs/{run}/telemetry", json={"csv": "sector_1,sector_2,sector_3\n27,31.5,21.6\n27,31.4,21.5\n"}
-    )
-    row = r.json()["run"]
-    assert row["status"] == "failed" and "stability" in row["error"]
 
 
 # ---------------------------------------------------------- analysis, optimisation, report

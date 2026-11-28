@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE params SYSTEM "/var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/share/games/speed-dreams-2/config/params.dtd">
+<?xml-stylesheet type="text/xsl" href="file:////var/lib/flatpak/app/org.speed_dreams.SpeedDreams/x86_64/stable/12dc365bb617cc4b6bbf21fe31be65533e208041d30f6482f0c0e2fe2a0a6940/files/share/games/speed-dreams-2/config/raceresults.xsl"?>
+
+<params name="Results">
+  <section name="Header">
+    <attnum name="date" val="1.79586e+09"/>
+  </section>
+
+  <section name="Current">
+    <attnum name="current track" val="1"/>
+    <attnum name="current race" val="1"/>
+    <attnum name="current driver" val="1"/>
+  </section>
+
+  <section name="Jarama">
+    <section name="Drivers">
+      <section name="1">
+        <attstr name="dll name" val="simplix"/>
+        <attnum name="index" val="0"/>
+        <attnum name="extended" val="0"/>
+      </section>
+
+    </section>
+
+    <section name="Results">
+      <section name="Practice">
+        <attstr name="driver name" val="Hinato Yamamoto"/>
+        <attstr name="car" val="Cavallo 360"/>
+        <section name="1">
+          <attnum name="time" val="108.884"/>
+          <attnum name="best lap time" val="108.884"/>
+          <attnum name="top speed" val="65.1216"/>
+          <attnum name="bottom speed" val="10.3848"/>
+          <attnum name="damages" val="0"/>
+        </section>
+
+        <section name="2">
+          <attnum name="time" val="104.552"/>
+          <attnum name="best lap time" val="104.552"/>
+          <attnum name="top speed" val="67.0674"/>
+          <attnum name="bottom speed" val="14.6066"/>
+          <attnum name="damages" val="0"/>
+        </section>
+
+        <section name="3">
+          <attnum name="time" val="104.538"/>
+          <attnum name="best lap time" val="104.538"/>
+          <attnum name="top speed" val="67.085"/>
+          <attnum name="bottom speed" val="14.6071"/>
+          <attnum name="damages" val="0"/>
+        </section>
+
+      </section>
+
+    </section>
+
+  </section>
+
+</params>

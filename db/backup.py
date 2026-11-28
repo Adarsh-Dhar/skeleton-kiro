@@ -14,7 +14,7 @@ from pathlib import Path
 from db.config import sqlite_file_path
 
 BACKUP_MIGRATION = 9
-BACKUP_MIGRATIONS = (9, 10)  # migrations that are backed up first: 9 restored tables, 10 deletes the recorded-stint data
+BACKUP_MIGRATIONS = (9, 10, 16)  # backed up first: 9 restored tables, 10 deletes the recorded-stint data, 16 drops the historical tables
 BACKUP_FILE_NAME = f"trialforge.before-migration-{BACKUP_MIGRATION}.db"
 
 
@@ -104,7 +104,7 @@ def _stored_version(db_file: Path) -> int | None:
 
 
 def backup_hook(engine, migration) -> Path | None:
-    """``before_apply`` hook for ``migrate``: back up before migration 9 or 10 runs on an existing, migrated file database.
+    """``before_apply`` hook for ``migrate``: back up before migration 9, 10 or 16 runs on an existing, migrated file database.
 
     Returns the backup path, or None when no backup is needed (other migration, in-memory or non-file database, missing
     or empty file, never-migrated database, or version already at or above the migration).

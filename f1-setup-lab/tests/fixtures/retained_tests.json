@@ -1,0 +1,65 @@
+{
+  "synthetic model": [
+    "tests/test_vehicle_and_telemetry.py::test_vehicle_model_is_deterministic_and_internally_consistent",
+    "tests/test_vehicle_and_telemetry.py::test_less_downforce_is_faster_but_less_stable_so_the_constraint_matters",
+    "tests/test_vehicle_and_telemetry.py::test_balance_and_tyre_pressure_have_interior_optima",
+    "tests/test_vehicle_and_telemetry.py::test_stint_is_reproducible_per_run_and_replicates_differ",
+    "tests/test_vehicle_and_telemetry.py::test_slow_lap_injection",
+    "tests/test_api_workflow.py::test_meta_exposes_catalogue_and_synthetic_notice",
+    "tests/test_api_workflow.py::test_fixed_experiment_id_reproduces_results_exactly_and_duplicates_are_rejected",
+    "tests/test_notices.py::test_synthetic_notice_text"
+  ],
+  "experiment design": [
+    "tests/test_api_workflow.py::test_default_experiment_is_a_resolution_iv_fractional_factorial",
+    "tests/test_api_workflow.py::test_three_enabled_factors_use_a_resolution_iii_half_fraction",
+    "tests/test_api_workflow.py::test_other_design_methods_generate_valid_plans[full_factorial-3]",
+    "tests/test_api_workflow.py::test_other_design_methods_generate_valid_plans[ofat-1]",
+    "tests/test_api_workflow.py::test_other_design_methods_generate_valid_plans[central_composite-4]",
+    "tests/test_api_workflow.py::test_other_design_methods_generate_valid_plans[box_behnken-4]",
+    "tests/test_api_workflow.py::test_other_design_methods_generate_valid_plans[random-1]",
+    "tests/test_api_workflow.py::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body0-low must be smaller]",
+    "tests/test_api_workflow.py::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body1-simulator limits]",
+    "tests/test_api_workflow.py::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body2-at least two]",
+    "tests/test_api_workflow.py::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body3-unknown factor]",
+    "tests/test_api_workflow.py::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body4-less than or equal to 100]",
+    "tests/test_api_workflow.py::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body5-blank]",
+    "tests/test_api_workflow.py::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body6-fractional_factorial]",
+    "tests/test_api_workflow.py::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body7-exceeds budget]",
+    "tests/test_api_workflow.py::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body8-greater than or equal to 1]",
+    "tests/test_api_workflow.py::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body9-less than or equal to 1]",
+    "tests/test_api_workflow.py::test_box_behnken_needs_three_factors_and_two_factor_ccd_is_allowed",
+    "tests/test_continuous_analysis.py::test_random_design_reports_that_replicates_and_centre_points_are_not_used",
+    "tests/test_prop_invalid_requests.py::test_invalid_experiment_requests_name_every_invalid_field"
+  ],
+  "run monitor": [
+    "tests/test_api_workflow.py::test_complete_screening_run_with_constraint_evaluation",
+    "tests/test_api_workflow.py::test_second_execute_is_rejected_and_nothing_is_duplicated",
+    "tests/test_api_workflow.py::test_faults_without_retries_fail_runs_visibly_and_explicit_retry_recovers",
+    "tests/test_api_workflow.py::test_automatic_retries_absorb_transient_faults",
+    "tests/test_api_workflow.py::test_cancel_stops_remaining_runs",
+    "tests/test_api_workflow.py::test_interrupted_runs_are_recovered_after_a_crash",
+    "tests/test_api_workflow.py::test_experiments_survive_restart_and_reanalysis_is_identical",
+    "tests/test_api_workflow.py::test_two_experiments_are_isolated",
+    "tests/test_api_workflow.py::test_unknown_ids_return_404"
+  ],
+  "analysis": [
+    "tests/test_api_workflow.py::test_analysis_identifies_factors_and_justifies_the_recommendation",
+    "tests/test_api_workflow.py::test_unreachable_constraint_gives_no_recommendation",
+    "tests/test_continuous_analysis.py::test_sixteen_run_random_design_has_anova_and_no_level_comparisons",
+    "tests/test_continuous_analysis.py::test_central_composite_includes_quadratic_terms_and_pure_error",
+    "tests/test_analysis_purity.py::test_analysis_imports_only_allowed_modules",
+    "tests/test_analysis_purity.py::test_analysis_does_not_import_forbidden_layers",
+    "tests/test_analysis_purity.py::test_local_notice_matches_package_notice"
+  ],
+  "optimisation": [
+    "tests/test_api_workflow.py::test_optimiser_proposes_in_range_unseen_setups_and_never_beats_budget",
+    "tests/test_api_workflow.py::test_optimisation_loop_improves_the_best_feasible_setup",
+    "tests/test_api_workflow.py::test_optimiser_respects_budget_and_busy_state"
+  ],
+  "experiment report": [
+    "tests/test_api_workflow.py::test_report_and_exports",
+    "tests/test_api_workflow.py::test_html_report_escapes_user_text",
+    "tests/test_api_workflow.py::test_multi_objective_experiment_reports_pareto",
+    "tests/test_provenance.py::test_synthetic_experiment_exports_say_synthetic"
+  ]
+}

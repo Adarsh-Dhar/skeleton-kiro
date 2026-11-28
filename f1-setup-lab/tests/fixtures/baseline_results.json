@@ -1,0 +1,43 @@
+{
+  "base_commit": "e3cb50f23792e9aae09532dee48da9463f5620c0",
+  "python": "3.13 (.run/release-venv)",
+  "env": "RUN_NETWORK_TESTS and RUN_START_SMOKE unset; four suites run concurrently; skeleton = skeleton/tests + skeleton/packages/trialforge-core",
+  "suites": {
+    "root": {
+      "passed": 123,
+      "failed": 1,
+      "skipped": 1,
+      "xfailed": 0,
+      "total": 125,
+      "failed_tests": [
+        "tests/test_migrate_to_root_db::test_dry_run_changes_nothing"
+      ],
+      "failed_note": "test_dry_run_changes_nothing: compares mtime of wattwise.db-shm; flaky when suites run concurrently; passes when rerun alone"
+    },
+    "f1-setup-lab": {
+      "passed": 459,
+      "failed": 1,
+      "skipped": 5,
+      "xfailed": 0,
+      "total": 465,
+      "failed_tests": [
+        "tests/test_csv_api_lifecycle::test_one_million_row_import_completes_within_300_seconds"
+      ],
+      "failed_note": "timing assertion (2.2s vs <2.0s limit); suites ran concurrently, so load-sensitive; passes when rerun alone"
+    },
+    "wattwise-lab": {
+      "passed": 332,
+      "failed": 0,
+      "skipped": 0,
+      "xfailed": 1,
+      "total": 333
+    },
+    "skeleton": {
+      "passed": 317,
+      "failed": 0,
+      "skipped": 0,
+      "xfailed": 0,
+      "total": 317
+    }
+  }
+}

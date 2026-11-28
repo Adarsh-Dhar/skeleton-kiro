@@ -15,7 +15,7 @@ from db.migrations.game_data import DDL, create_game_tables
 from db.migrations.versions import MIGRATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / "f1-setup-lab" / "tests" / "fixtures"
+FIXTURES = ROOT / "db" / "tests" / "fixtures"
 RESTORED = tuple(DDL)  # the six tables migration 9 creates, parents first
 def _golden(name):
     data = json.loads((FIXTURES / name).read_text())
@@ -85,17 +85,17 @@ def test_duplicate_table_name_raises_at_import_and_names_the_table():
         "from sqlalchemy import Integer\n"
         "from sqlalchemy.orm import Mapped, mapped_column\n"
         "class Dup(Base):\n"
-        "    __tablename__ = 'f1_import_job'\n"
+        "    __tablename__ = 'ww_household'\n"
         "    id: Mapped[int] = mapped_column(Integer, primary_key=True)\n"
     )
     r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True)
     assert r.returncode != 0
-    assert "InvalidRequestError" in r.stderr and "f1_import_job" in r.stderr
+    assert "InvalidRequestError" in r.stderr and "ww_household" in r.stderr
 
 
 def test_migration_list_ends_with_10_and_docstrings_are_updated():
-    assert [m.version for m in MIGRATIONS] == list(range(1, 16))
-    assert MIGRATIONS[-1].version == 15  # 15: f1 hist csv metadata
+    assert [m.version for m in MIGRATIONS] == list(range(1, 17))
+    assert MIGRATIONS[-1].version == 16  # 16: historical removal
     assert "one-time cleanup" in inspect.getdoc(versions._m008_f1_openf1_only)
     assert "migration 9" in inspect.getdoc(versions._m004_f1_retired).lower()
 

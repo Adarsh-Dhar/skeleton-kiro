@@ -1,0 +1,1344 @@
+{
+ "base_commit": "e3cb50f23792e9aae09532dee48da9463f5620c0",
+ "counts": {
+  "passed": 332,
+  "failed": 0,
+  "skipped": 0,
+  "xfailed": 1,
+  "total": 333
+ },
+ "tests": [
+  {
+   "id": "tests/props/test_prop_01_charger_capacity_validation::test_all_two_decimal_values_in_range_are_accepted_by_models",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_01_charger_capacity_validation::test_boundaries_and_none",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_01_charger_capacity_validation::test_models_reject_invalid_values",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_01_charger_capacity_validation::test_validator_accepts_iff_in_range_with_two_decimals",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_02_charging_range::test_charging_limits_default_without_capacity",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_02_charging_range::test_charging_limits_follow_capacity",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_03_over_capacity::test_over_capacity_rejected_else_result",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_04_no_ev::test_no_ev_simulation_has_no_ev_load",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_05_backward_compat::test_bill_matches_legacy",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_05_backward_compat::test_simulate_matches_legacy",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_05_backward_compat::test_summarise_and_price_at_match_legacy",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_06_provenance_normalisation::test_absent_empty_or_whitespace_yields_unknown",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_06_provenance_normalisation::test_allowed_label_yields_itself",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_06_provenance_normalisation::test_other_values_rejected_with_message_listing_allowed",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_08_badges::test_exactly_one_badge_per_label",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_09_start_factor_generation::test_start_factor_generation",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_10_appliance_independence::test_changing_one_appliance_start_leaves_others_unchanged",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_11_legacy_start::test_legacy_start_equals_per_appliance_starts",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_11_legacy_start::test_mixing_legacy_and_per_appliance_raises_conflict",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_12_daytype_profiles::test_day_type_profiles_are_per_slot_means",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_12_daytype_profiles::test_weekend_is_saturday_and_sunday",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_13_profile_recombination::test_day_type_profiles_recombine_to_all_days",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_14_daytype_selection::test_invalid_day_type_rejected",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_14_daytype_selection::test_no_day_type_requested_uses_all_days",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_14_daytype_selection::test_valid_day_type_selection",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_15_post_midnight::test_friday_and_month_end_examples[start0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_15_post_midnight::test_friday_and_month_end_examples[start1]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_15_post_midnight::test_friday_and_month_end_examples[start2]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_15_post_midnight::test_post_midnight_steps_use_their_own_date",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_16_slab_start::test_cost_without_billing_period_tiers_ignores_value",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_16_slab_start::test_slab_starts_at_supplied_value",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_17_slab_monotonic::test_slab_cost_monotonic_in_consumption",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_18_billing_cycle_validation::test_boundaries_and_none",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_18_billing_cycle_validation::test_request_models_reject_invalid_values",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_18_billing_cycle_validation::test_valid_values_accepted_by_request_models",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_18_billing_cycle_validation::test_validator_accepts_iff_in_range_with_three_decimals",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_19_billing_cycle_default::test_billing_cycle_default_sums_earlier_readings_in_month",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_19_billing_cycle_default::test_billing_cycle_default_unreadable_input_returns_zero_with_notice",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_20_reading_splits::test_reading_splits_conserve_energy_and_cost",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_21_invalid_interval::test_invalid_interval_readings_excluded_without_side_effects",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_22_signed_split::test_import_only_has_zero_export",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_22_signed_split::test_signed_split",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_23_separate_columns_totals::test_library_totals_equal_stored_sums",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_23_separate_columns_totals::test_separate_columns_preserved",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_24_whole_file_rejection::test_invalid_value_rejects_whole_file",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_25_canonical_roundtrip::test_canonical_round_trip",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_26_baseline_ignores_export::test_baseline_ignores_export",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_27_overlap_detection::test_overlap_reports_exactly_the_contained_appliances",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_28_provenance_roundtrip::test_pre_migration_row_reads_back_unknown_and_other_fields_unchanged",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_28_provenance_roundtrip::test_stored_label_is_read_back",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/props/test_prop_28_subtraction::test_subtraction_is_non_negative_and_reports_clipping",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_a_fixed_id_reproduces_results_exactly",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_analysis_before_any_run_is_a_conflict",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_analysis_justifies_the_recommendation",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_automatic_retries_absorb_transient_faults",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_complete_run_evaluates_the_departure_charge_constraint",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_day_simulation_matches_the_model_and_validates_input",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_default_experiment_is_a_three_level_full_factorial",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_every_design_method_offered_by_the_ui_generates_a_valid_plan[box_behnken]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_every_design_method_offered_by_the_ui_generates_a_valid_plan[central_composite]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_every_design_method_offered_by_the_ui_generates_a_valid_plan[fractional_factorial]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_every_design_method_offered_by_the_ui_generates_a_valid_plan[full_factorial]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_every_design_method_offered_by_the_ui_generates_a_valid_plan[ofat]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_every_design_method_offered_by_the_ui_generates_a_valid_plan[random]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_faults_without_retries_fail_runs_visibly_and_explicit_retry_recovers",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_household_settings_flow_into_the_experiment",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_html_report_escapes_user_text",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_inline_tariff_is_stored_with_the_experiment",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body0-low must be smaller]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body1-range must lie within]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body10-greater than or equal to 1]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body11-less than or equal to 1]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body12-at most 20]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body13-greater than 0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body14-pattern]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body2-enable at least one factor]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body3-at least two factors]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body4-unknown factor]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body5-blank]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body6-initial charge must be below]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body7-less than 24]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body8-fractional_factorial]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_invalid_experiment_definitions_are_rejected_with_clear_messages[body9-exceeds budget]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_meta_and_frontend",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_optimisation_apply_measures_proposals_and_records_history[bayesian]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_optimisation_apply_measures_proposals_and_records_history[grid]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_optimisation_apply_measures_proposals_and_records_history[random]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_optimisation_never_loses_ground",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_optimiser_proposes_in_range_unseen_feasible_schedules",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_optimiser_respects_budget_and_busy_state",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_overview_starts_empty_then_counts_experiments",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_peak_demand_can_be_a_second_objective",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_progress_is_visible_while_running_and_cancel_stops_remaining_runs",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_report_and_exports",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_run_profile_matches_the_measured_outcome",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_second_execute_is_rejected_and_nothing_is_duplicated",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_tariff_changes_do_not_alter_existing_experiments",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_tariff_crud_and_validation_over_http",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_two_experiments_are_isolated",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_two_factors_with_ofat_and_disabled_factor_stays_at_baseline",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_unknown_ids_return_404",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_unknown_tariff_and_duplicate_ids_are_rejected",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_api_workflow::test_unreachable_requirement_gives_no_recommendation",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_baseline_and_comparison::test_calibrated_day_simulation_and_bad_baseline",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_baseline_and_comparison::test_calibration_profile_window_order_and_notes",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_baseline_and_comparison::test_dst_day_with_full_coverage_is_complete",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_baseline_and_comparison::test_experiment_from_calibrated_baseline_and_comparison",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_baseline_and_comparison::test_experiment_without_a_meter_baseline_never_claims_savings_against_real_usage",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_baseline_and_comparison::test_known_answer_baseline",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_baseline_and_comparison::test_measured_schedule_is_labelled_measured",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_baseline_and_comparison::test_partial_days_are_excluded_from_profiles",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_baseline_and_comparison::test_partial_days_never_produce_a_daily_average",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_baseline_and_comparison::test_summary_endpoint",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_a_meter_export_is_never_reported_as_independently_verified",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_application_restart_preserves_every_imported_and_configured_input",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_clear_configuration_keeps_a_restorable_backup",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_empty_household_requires_configuration",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_every_experiment_keeps_a_snapshot_of_its_input_sources",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_example_tariffs_from_earlier_versions_are_never_used",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_experiment_report_separates_inputs_from_projected_results",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_expired_tariff_is_flagged",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_export_keeps_the_provenance_of_every_input",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_fresh_installation_has_no_example_household_tariffs_or_meter_data",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_invalid_or_untraceable_sources_are_labelled_unverified_or_rejected",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_legacy_experiments_on_example_inputs_are_flagged_and_cannot_be_run",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_missing_appliance_specifications_are_not_invented",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_missing_ev_specifications_disable_the_ev",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_missing_source_date_cannot_claim_verified",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_missing_tariff_blocks_projection_and_optimisation",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_projections_add_no_noise_and_are_reproducible",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_real_meter_csv_keeps_its_readings_and_provenance",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_data_policy::test_tariff_fields_for_an_official_record_round_trip",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_a_constant_or_copied_meter_file_is_flagged",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_a_stored_verified_claim_without_evidence_is_shown_as_cited",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_an_attached_file_backs_user_supplied_only",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_audit_command_line",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_audit_lists_examples_legacy_unverified_and_legacy_experiments",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_audit_of_a_clean_household",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_evidence_sent_by_a_client_is_discarded",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_retrieval_errors_are_reported_not_hidden",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_retrieval_refuses_non_https_and_non_public_addresses[ftp://example.com/x]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_retrieval_refuses_non_https_and_non_public_addresses[http://example.com/x.pdf]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_retrieval_refuses_non_https_and_non_public_addresses[https://10.0.0.5/x]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_retrieval_refuses_non_https_and_non_public_addresses[https://127.0.0.1/x]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_retrieval_refuses_non_https_and_non_public_addresses[https://localhost/x]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_retrieved_document_is_archived_with_its_hash",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_evidence_and_audit::test_verified_without_retrieved_evidence_is_rejected",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_a_stored_synthetic_import_is_labelled_and_cannot_be_a_baseline",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_bad_export_value_rejects_the_whole_file",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_billing_cycle_default_endpoint",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_calibration_day_type_selection_fallback_and_invalid",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_capacity_widens_the_design_range_and_designed_runs_stay_inside",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_charging_power_above_capacity_is_422_charger_capacity_error",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_comparison_carries_the_import_source_label",
+   "outcome": "xfailed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_date_dependent_tariff_prices_the_window_by_its_start_date",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_declared_load_larger_than_baseline_is_clipped_and_reported",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_default_charger_range_is_1_4_to_11_kw",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_empty_baseline_blocks_the_study_with_422",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_explicit_per_appliance_start_in_a_setup_is_accepted",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_export_column_is_stored_totalled_and_exposed",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_file_without_a_complete_day_is_422_no_complete_day",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_import_stores_provenance_and_surfaces_source_label[-unknown]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_import_stores_provenance_and_surfaces_source_label[None-unknown]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_import_stores_provenance_and_surfaces_source_label[real_meter-real_meter]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_import_stores_provenance_and_surfaces_source_label[unknown-unknown]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_invalid_charger_capacity_is_rejected_and_stored_settings_unchanged[-3]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_invalid_charger_capacity_is_rejected_and_stored_settings_unchanged[0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_invalid_charger_capacity_is_rejected_and_stored_settings_unchanged[1.39]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_invalid_charger_capacity_is_rejected_and_stored_settings_unchanged[350.01]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_invalid_charger_capacity_is_rejected_and_stored_settings_unchanged[7.123]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_invalid_provenance_is_422_and_nothing_is_written",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_meta_exposes_provenance_badges_and_keeps_factor_keys",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_meter_reading_across_a_period_boundary_is_split_and_priced_per_slice",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_no_ev_and_no_appliances_can_be_saved_but_is_not_ready_and_cannot_run",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_no_ev_with_one_flexible_appliance_completes_with_ofat_fallback",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_overlap_blocked_422_with_baseline_check_and_nothing_stored",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_overlap_not_applicable_without_a_baseline",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_overlap_passed_when_the_baseline_does_not_contain_the_appliance",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_overlap_skipped_when_the_user_confirms_the_baseline_excludes_the_appliance",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_overlap_subtracted_when_declared_in_baseline",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_per_appliance_mode_creates_one_factor_per_flexible_appliance",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_setup_with_shared_and_per_appliance_keys_is_422_factor_conflict",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_api_examples::test_shared_mode_is_the_default",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_unit_examples::test_empty_series_raises_baseline_unavailable",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_unit_examples::test_friday_start_date_prices_the_saturday_steps_as_weekend",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_unit_examples::test_household_model_passes_its_start_date_to_the_tariff_model",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_unit_examples::test_month_end_start_date_prices_the_next_month_after_midnight",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_unit_examples::test_overlap_check_of_a_year_with_20_appliances_takes_under_5_seconds",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_unit_examples::test_simulation_without_ev_has_no_ev_load_or_charge_metric",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_unit_examples::test_version_10_database_migrates_and_existing_file_reads_unknown",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_hmi_unit_examples::test_window_context_without_a_start_date_raises_for_date_dependent_tariffs",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_background_load_is_the_owner_value_with_no_invented_peaks",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_blank_tariff_name_and_excess_demand_charge_are_rejected",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_charging_tapers_above_80_percent",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_clock_formatting",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_cost_by_period_adds_up_to_the_energy_charge",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_current_schedule_comes_from_the_households_own_times",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_default_tariffs_are_valid",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_demand_charge_scales_with_peak",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_ev_charging_reaches_a_full_battery_when_given_time_and_power",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_flat_tariff_cost_is_energy_times_price",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_inflexible_appliance_ignores_the_schedule_and_energy_is_conserved",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_invalid_tariffs_are_explained[periods0-gaps]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_invalid_tariffs_are_explained[periods1-overlap]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_invalid_tariffs_are_explained[periods2-price must be between]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_invalid_tariffs_are_explained[periods3-differ]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_invalid_tariffs_are_explained[periods4-at least one price period]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_late_start_or_slow_charger_leaves_the_car_short",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_missing_inputs_are_reported_not_invented",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_moving_flexible_appliances_off_peak_lowers_cost_but_fixed_ones_stay",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_prices_wrap_past_midnight",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_projection_is_deterministic_and_adds_no_noise",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_store_rejects_invalid_duplicate_and_unknown",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_store_starts_empty_and_persists",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_store_update_and_delete_down_to_an_empty_library",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_stored_example_tariffs_from_earlier_versions_are_labelled_and_not_usable",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_summarise_handles_a_custom_interval",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_and_tariffs::test_window_covers_exactly_24_hours_in_quarter_hours",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_a_fresh_installation_has_no_household_and_no_tariffs",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_an_empty_household_cannot_be_simulated",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_clear_keeps_a_backup_that_can_be_restored",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_every_value_needs_its_source",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_exact_copies_of_the_old_example_household_are_not_credited_to_the_owner",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_frontend_no_longer_writes_localstorage",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_localstorage_migration_applies_only_once",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_owner_data_cannot_claim_to_be_verified",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_put_persists_across_restart_and_clients",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_restore_without_a_backup_is_404",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_settings_saved_before_source_tracking_are_kept_and_labelled_not_completed",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_household_settings::test_validation_and_unknown_tariff",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_layer_separation::test_sdk_import_does_not_pull_in_wattwise[trialforge]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_layer_separation::test_trialforge_has_no_electricity_terms",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_layer_separation::test_trialforge_never_imports_wattwise",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_layer_separation::test_wattwise_does_not_define_or_shadow_trialforge_modules",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_csv_parser::test_bad_rows_are_skipped_with_file_line_numbers",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_csv_parser::test_bom_header_case_and_zulu_timestamps_are_accepted",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_csv_parser::test_missing_columns_and_empty_files_are_reported",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_csv_parser::test_parses_kw_and_w_columns",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_csv_parser::test_plain_power_column_uses_the_unit_argument",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_csv_parser::test_row_and_size_limits",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_attach_validation_and_unknown_ids",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_bad_rows_are_reported_but_good_rows_are_used",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_duplicates_and_disorder_are_flagged",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_imported_readings_replace_a_simulated_run",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_imported_run_that_leaves_the_car_short_is_infeasible",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_inline_tariff_can_be_used_without_saving_it",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_no_demo_meter_data_is_served_or_shipped",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_preview_needs_a_real_tariff",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_preview_prices_the_readings_with_the_chosen_tariff",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_source_label_on_library_summary_and_adhoc_preview",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_unusable_files_are_rejected_clearly[body0-required columns]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_unusable_files_are_rejected_clearly[body1-no data rows]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_unusable_files_are_rejected_clearly[body2-maximum supported interval]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_unusable_files_are_rejected_clearly[body3-kW]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_unusable_files_are_rejected_clearly[body4-not found]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_unusable_files_are_rejected_clearly[body5-gaps]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_import_api::test_watts_and_kilowatts_give_the_same_result_and_report_conversion",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_ambiguous_or_mismatched_columns_need_explicit_options",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_configurable_columns_semicolon_and_decimal_comma",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_cumulative_register_reset_and_rollover",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_dst_fall_back_and_spring_forward",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_duplicates_out_of_order_and_bad_rows_are_logged",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_existing_preview_and_run_attach_routes_unchanged",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_gaps_are_reported_not_filled",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_import_errors_are_422",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_interval_end_timestamps",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_iso_offsets_are_converted_and_naive_times_use_the_timezone",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_limits_are_kept",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_power_kw_and_w_with_auto_detection",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_preview_stores_nothing_and_import_persists",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_resampling_flags_partial_buckets",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_run_attachment_accepts_the_library_formats",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_meter_library::test_run_attachment_simple_format_is_unchanged",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_adjacent_periods_including_across_midnight_are_accepted",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_invalid_weekdays_are_rejected[bad0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_invalid_weekdays_are_rejected[bad1]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_invalid_weekdays_are_rejected[bad2]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_invalid_weekdays_are_rejected[bad3]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_invalid_weekdays_are_rejected[bad4]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_missing_weekday_coverage_and_overlap_are_reported",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_old_tariffs_without_weekdays_still_work",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_optuna_is_hidden_when_not_installed",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_optuna_is_offered_and_suggests_when_installed",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_overlap_is_rejected_through_the_api",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_overlapping_periods_are_rejected[periods0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_overlapping_periods_are_rejected[periods1]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_overlapping_periods_are_rejected[periods2]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_project_declares_the_optuna_extra",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_single_weekday_differs_from_the_rest",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_weekday_periods_validate_and_price_by_real_weekday",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_weekday_tariff_round_trips_through_the_api_and_simulates",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_optuna_overlap_weekdays::test_weekdays_combine_with_days_and_months",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_persistence_and_sdk::test_application_runs_on_the_installed_sdk_not_a_copy",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_persistence_and_sdk::test_experiments_and_tariffs_survive_restart_and_reanalysis_is_identical",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_persistence_and_sdk::test_health_reports_recovery_and_app_state",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_persistence_and_sdk::test_installed_sdk_version_matches_the_distributed_wheel",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_persistence_and_sdk::test_interrupted_runs_are_recovered_after_a_crash",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_persistence_and_sdk::test_sdk_source_has_no_domain_knowledge_of_either_application",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_persistence_and_sdk::test_wattwise_only_uses_the_public_top_level_sdk_api",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_reconcile_and_signoff::test_a_bill_that_matches_the_priced_meter_readings_passes",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_reconcile_and_signoff::test_a_billing_period_the_readings_do_not_cover_cannot_pass",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_reconcile_and_signoff::test_an_unverified_tariff_never_satisfies_the_sign_off",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_reconcile_and_signoff::test_reconciliation_refuses_example_tariffs_and_bad_periods",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_reconcile_and_signoff::test_retiring_an_experiment_hides_it_without_deleting_it",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_reconcile_and_signoff::test_sign_off_passes_only_when_every_criterion_holds",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_demand_charge_bases",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_existing_tariffs_give_identical_costs[flat-rate|17.0|11.0|17.0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_existing_tariffs_give_identical_costs[flat-rate|19.0|7.4|19.0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_existing_tariffs_give_identical_costs[flat-rate|23.0|3.7|25.0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_existing_tariffs_give_identical_costs[night-saver-demand|17.0|11.0|17.0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_existing_tariffs_give_identical_costs[night-saver-demand|19.0|7.4|19.0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_existing_tariffs_give_identical_costs[night-saver-demand|23.0|3.7|25.0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_existing_tariffs_give_identical_costs[time-of-use|17.0|11.0|17.0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_existing_tariffs_give_identical_costs[time-of-use|19.0|7.4|19.0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_existing_tariffs_give_identical_costs[time-of-use|23.0|3.7|25.0]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_export_credit_never_charges_exports_at_import_price",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_fixed_charges_tax_and_surcharge",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_period_boundaries_are_half_open",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_tariff_api_persists_extensions_in_the_database",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_tiers_split_inside_an_interval",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_tariff_extensions::test_weekday_weekend_and_seasonal_periods",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_browser::test_clear_and_restore_the_household",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_browser::test_fresh_installation_has_no_example_data",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_browser::test_legacy_values_need_an_explicit_confirmation",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_browser::test_my_usage_library_baseline_and_comparison",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_browser::test_provenance_badge_matches_label_on_preview_and_detail[real_meter-METER EXPORT \\xb7 DECLARED BY YOU-prov-m]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_browser::test_provenance_badge_matches_label_on_preview_and_detail[unknown-UNVERIFIED SOURCE-prov-u]",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_browser::test_synthetic_files_cannot_be_imported_from_the_ui",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_browser::test_tariff_editor_keeps_and_edits_advanced_fields",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_browser::test_tariff_editor_sets_individual_weekdays",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_browser::test_user_text_is_escaped_in_the_browser",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_browser::test_whole_workflow_without_touching_the_terminal",
+   "outcome": "passed"
+  },
+  {
+   "id": "tests/test_ui_provenance_badges::test_import_detail_shows_single_matching_provenance_badge",
+   "outcome": "passed"
+  }
+ ]
+}
