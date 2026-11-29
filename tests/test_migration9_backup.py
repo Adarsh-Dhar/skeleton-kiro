@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import sqlite3
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+import db.backup as backup_mod
 from db import create_db_engine, current_version
-from db.backup import BACKUP_FILE_NAME, backup_hook
+from db.backup import BACKUP_FILE_NAME, backup_database, backup_hook
 from db.migrate import main
 from db.migrations import migrate
 from db.migrations.versions import MIGRATIONS, Migration
@@ -128,3 +131,20 @@ def test_entry_point_creates_equal_backup(rows, wal):
                 engine.dispose()
         finally:
             keeper.close()
+
+
+def test_concurrent_backups_do_not_share_a_temp_file(tmp_path, monkeypatch):
+    # two processes starting at once (scripts/start-all.sh runs db.migrate for both apps) must not collide
+    # on the temp file inside backups/<timestamp>/
+    db = tmp_path / "trialforge.db"
+    e = create_db_engine(str(db))
+    migrate(e)
+    e.dispose()
+    pids = iter([101, 202])
+    monkeypatch.setattr(backup_mod.os, "getpid", lambda: next(pids))
+    now = datetime(2026, 11, 29, 3, 44, 21, tzinfo=UTC)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        paths = list(pool.map(lambda _: backup_database(db, now=now), range(2)))
+    assert paths[0] == paths[1] == tmp_path / "backups" / "20261129T034421Z" / BACKUP_FILE_NAME
+    assert _dump(paths[0]) == _dump(db)
+    assert list((tmp_path / "backups").glob("*/*.tmp*")) == []

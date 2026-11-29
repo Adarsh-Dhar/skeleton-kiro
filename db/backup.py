@@ -43,7 +43,8 @@ def backup_database(db_file: Path, now: datetime | None = None, migration: int =
     target_dir = db_file.parent / "backups" / stamp
     name = backup_file_name(migration)
     final = target_dir / name
-    tmp = target_dir / (name + ".tmp")
+    # pid in the temp name: two processes migrating the same database at once (e.g. start-all.sh) must not share it
+    tmp = target_dir / f"{name}.{os.getpid()}.tmp"
     src = dst = None
     try:
         target_dir.mkdir(parents=True, exist_ok=True)

@@ -59,7 +59,15 @@ async function route() {
     if (head === 'new') { setNav('experiments'); showNotice('synthetic'); return await viewNew(); }
     if (head === 'e' && parts[1]) {
       const fn = { viewDesign, viewRuns, viewAnalysis, viewOptimise, viewReport }[EXP_TABS[parts[2] || 'design']];
-      if (fn) { setNav('experiments'); clearProvenance(); return await fn(parts[1]); }  // label and notice come from the loaded experiment
+      if (fn) {
+        setNav('experiments'); clearProvenance();
+        try { return await fn(parts[1]); }  // label and notice come from the loaded experiment
+        catch (e) {
+          // A stale link (experiment deleted or the database replaced) goes back to the list instead of an error box.
+          if (e instanceof ApiError && e.status === 404) { toast(`Experiment ${parts[1]} not found`); location.replace('#/experiments'); return; }
+          throw e;
+        }
+      }
     }
     // Any other hash (including former routes and their sub-paths) shows the Dashboard.
     setNav('dashboard'); showNotice('synthetic'); return await viewDashboard();
