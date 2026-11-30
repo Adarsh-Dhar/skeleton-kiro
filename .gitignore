@@ -15,6 +15,9 @@ data/trialforge.db*
 data/backups/
 .DS_Store
 data
+.env
+.env.*
+!.env.example
 
 # generated outputs (regenerate: wattwise-lab/demo-sandbox/run_demo.py, wattwise-lab/tests/test_ui_browser.py)
 wattwise-lab/demo-sandbox/demo-report.*

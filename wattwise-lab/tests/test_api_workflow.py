@@ -41,10 +41,12 @@ def test_tariff_crud_and_validation_over_http(client):
     assert any(x["id"] == "weekend-saver" for x in client.get("/api/tariffs").json())
     assert client.delete("/api/tariffs/weekend-saver").status_code == 204 and client.delete("/api/tariffs/weekend-saver").status_code == 404
     gap = tariff("Gappy", [{"label": "x", "start": 0, "end": 5, "price": 0.1}])
-    r = client.post("/api/tariffs", json=gap)
-    assert r.status_code == 422 and any("gaps" in i["message"] for i in r.json()["detail"])
+    r = client.post("/api/tariffs", json=gap)  # partial coverage is allowed: uncovered hours are unpriced
+    assert r.status_code == 201
+    overlap = tariff("Overlap", [{"label": "x", "start": 0, "end": 24, "price": 0.1}, {"label": "y", "start": 6, "end": 8, "price": 0.2}])
+    assert client.post("/api/tariffs", json=overlap).status_code == 422
     v = client.post("/api/tariffs/validate", json=gap).json()
-    assert v["valid"] is False and any("gaps" in i for i in v["issues"]) and client.post("/api/tariffs/validate", json=t).json() == {"valid": True, "issues": []}
+    assert v == {"valid": True, "issues": []} and client.post("/api/tariffs/validate", json=t).json() == {"valid": True, "issues": []}
 
 
 def test_tariff_changes_do_not_alter_existing_experiments(make_experiment, client):

@@ -94,9 +94,9 @@ def test_single_weekday_differs_from_the_rest():
     assert bill(t, [(thu, 1.0, 1.0)])["total"] == pytest.approx(0.10)
 
 
-def test_missing_weekday_coverage_and_overlap_are_reported():
-    gap = T(P(0, 24, 0.1, weekdays=[0, 1, 2, 3, 4]))
-    assert any("gaps" in i for i in validate_tariff(gap))
+def test_missing_weekday_coverage_is_allowed_but_overlap_is_reported():
+    gap = T(P(0, 24, 0.1, weekdays=[0, 1, 2, 3, 4]))  # weekends unpriced: allowed
+    assert validate_tariff(gap) == []
     both = T(P(0, 24, 0.1, weekdays=[0, 1, 2, 3, 4, 5, 6]), P(0, 24, 0.2, weekdays=[6]))
     assert any("overlap" in i for i in validate_tariff(both))
     midnight = T(P(23, 7, 0.1, weekdays=[0]), P(6, 8, 0.2, weekdays=[0]), P(7, 23, 0.3, weekdays=[0]), P(0, 24, 0.1, weekdays=[1, 2, 3, 4, 5, 6]))

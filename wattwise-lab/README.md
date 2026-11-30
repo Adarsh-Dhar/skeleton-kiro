@@ -37,16 +37,15 @@ It runs independently of F1 SETUP LAB (port 8001); both can be installed in the 
 
 | Screen | What you do |
 |---|---|
-| **Energy dashboard** | See a typical day against your tariff (load stacked over price bands), plus every experiment, its progress and the saving found |
-| **Household setup** | Edit tariffs (periods that wrap midnight, demand charge; gaps and overlaps are explained as you type), the EV (battery, charge needed and departure time) and appliances |
-| **Experiment designer** | Pick the variables (EV charging start, charger power, flexible-appliance start), their ranges, the design method (full / fractional factorial, one-factor-at-a-time, central composite, Box-Behnken, random) and a run budget |
-| **Schedule simulator** | Move three sliders and watch the day re-priced against today's schedule: cost, kWh, peak kW, charge at departure, cost per price period |
-| **Run monitor** (inside an experiment) | Run the design, watch progress, cancel, retry failed runs; open any run's day; attach a smart-meter CSV to a run: plain `timestamp,power_kw`, or any format the My usage importer reads (*Other file formats*: columns, time zone, interval energy, cumulative register), priced in local time |
-| **Analysis** | Cost of every schedule, cost against peak demand, factor effects with 95% intervals, interactions, Type II ANOVA, and which schedules failed the departure-charge constraint |
-| **Optimisation** | Compare the best schedule with today's day, ask for suggestions (Bayesian, Optuna, random, grid), run them, follow the history |
-| **Reports** | Printable HTML report, JSON, CSV exports of schedules, measurements and effects |
-| **My usage** | Import your real meter export into the historical library, see exactly how each row was read, get your measured baseline, use it as the household's background load, and compare your actual usage with the optimised schedule |
-| **Meter preview** | Quick preview of a `timestamp,power_kw` (or `power_w`) CSV, priced with a chosen tariff; quality problems are listed, not hidden |
+| **Overview** | See a typical day against your tariff (load stacked over price bands), plus every experiment, its progress and the saving found |
+| **Household** | Edit tariffs (periods that wrap midnight, demand charge; overlaps are explained as you type, uncovered hours are unpriced), the EV (battery, charge needed and departure time) and appliances |
+| **Experiments → New experiment** | Pick the variables (EV charging start, charger power, flexible-appliance start), their ranges, the design method (full / fractional factorial, one-factor-at-a-time, central composite, Box-Behnken, random) and a run budget |
+| **Try a schedule** (action on Overview) | Move three sliders and watch the day re-priced against today's schedule: cost, kWh, peak kW, charge at departure, cost per price period |
+| **Runs** (step 2 of an experiment) | Run the design, watch progress, cancel, retry failed runs; open any run's day; attach a smart-meter CSV to a run: plain `timestamp,power_kw`, or any format the Meter data importer reads (*Other file formats*: columns, time zone, interval energy, cumulative register), priced in local time |
+| **Insights** (step 3 of an experiment) | Cost of every schedule, cost against peak demand, factor effects with 95% intervals, interactions, Type II ANOVA, and which schedules failed the departure-charge constraint |
+| **Improve** (step 4 of an experiment) | Compare the best schedule with today's day, ask for suggestions (Bayesian, Optuna, random, grid), run them, follow the history |
+| **Export** (step 5 of an experiment) | Printable HTML report, JSON, CSV exports of schedules, measurements and effects |
+| **Meter data** | Import your real meter export into the historical library, see exactly how each row was read, get your measured baseline, use it as the household's background load, and compare your actual usage with the optimised schedule |
 
 No demo files are bundled. Use your own meter export (the automated tests use their own fixtures in `tests/fixtures/`, which are not
 shipped). To see retries and failures, set *Injected fault rate* to 1 and *Retries* to 0 in the designer.
@@ -105,7 +104,7 @@ departure), measured schedules, estimated savings and the assumptions behind the
 | `owner_entered_base_load` | the constant always-on load you entered (no meter baseline) |
 | `projected` | a model estimate for a schedule |
 | `measured_schedule` | readings imported to a run after the household actually used that schedule |
-Where the labels appear: the *My usage* library marks each imported **file** with a source badge (MEASURED · USER SUPPLIED for a meter
+Where the labels appear: the *Meter data* library marks each imported **file** with a source badge (MEASURED · USER SUPPLIED for a meter
 export, UNVERIFIED SOURCE for a file of unknown origin; synthetic files are rejected). The data labels above are applied to figures in the baseline, comparison, experiment and report views:
 `historical_measured_priced` on readings priced with your tariff, `projected` on model estimates and `measured_schedule` on readings attached to a run.
 ## Time convention
@@ -153,9 +152,9 @@ The browser test walks the whole workflow with the mouse only and writes screens
   the data policy were built on example inputs: they are marked EXAMPLE INPUTS, cannot be run again and show no saving.
 
 ## Limits and optional pieces
-- **Appliances.** The household screen allows up to 6 appliances in total; the API accepts up to 20 flexible appliances
-  (`MAX_FLEXIBLE_APPLIANCES`). The screen limit is the one to quote for everyday use.
+- **Appliances.** Both the household screen and the API accept up to 20 appliances
+  (`MAX_FLEXIBLE_APPLIANCES`).
 - **Optuna.** `pip install wattwise-lab` pulls in `trialforge-core[optuna]`, so the *Optuna* optimiser works after the normal install.
   If Optuna is missing from a hand-built environment, the option is hidden from the optimiser list instead of failing.
-- **Tariff periods.** Periods must tile the 24 h day exactly for every month and weekday they apply to; gaps and overlaps (including across
-  midnight) are reported and the tariff is not saved.
+- **Tariff periods.** Periods may cover part of the day: hours no period covers are unpriced and cost nothing. Overlaps (including
+  across midnight) are reported and the tariff is not saved.

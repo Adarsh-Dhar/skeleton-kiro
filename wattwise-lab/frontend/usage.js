@@ -1,4 +1,4 @@
-/* WATTWISE LAB: "My usage" = historical meter-data library, measured baseline, and actual-vs-optimised comparison.
+/* WATTWISE LAB: "Meter data" = historical meter-data library, measured baseline, and actual-vs-optimised comparison.
    Loaded before app.js; uses its helpers (api, esc, fmt, money, kpi, errorsBox, toast, $, $$, view, HH, META, saveHousehold) at call time. */
 const PROV = {
   historical_measured: ['MEASURED', 'prov-m'], historical_measured_priced: ['MEASURED × TARIFF', 'prov-mt'], owner_entered_base_load: ['OWNER-ENTERED', 'prov-s'],
@@ -44,32 +44,30 @@ function previewHtml(p, label) {
       ${kpi(fmt(s.energy_kwh, 1) + ' kWh', 'energy')}${kpi(String(s.missing_intervals), 'missing intervals', '', `${s.gaps} gap(s)`)}</div>
     ${(p.warnings || []).length ? `<ul class="warnlist">${p.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
     <h3>Converted readings (first ${p.readings_preview.length})</h3><div class="scroll"><table><thead><tr><th>Line</th><th>Original timestamp</th><th>Interval start (UTC)</th><th>Min</th><th>kWh</th><th>Avg kW</th><th>Flags</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <h3>Skipped and transformed rows (${p.row_log.length})</h3>${log ? `<div class="scroll"><table><thead><tr><th>Line</th><th>Action</th><th>Reason</th></tr></thead><tbody>${log}</tbody></table></div>` : '<p class="dim">None: every row was used as-is.</p>'}
+    <details class="adv"><summary>Skipped and transformed rows (${p.row_log.length})</summary>${log ? `<div class="scroll"><table><thead><tr><th>Line</th><th>Action</th><th>Reason</th></tr></thead><tbody>${log}</tbody></table></div>` : '<p class="dim">None: every row was used as-is.</p>'}</details>
     ${gaps ? `<h3>Gaps (not filled)</h3><table><thead><tr><th>From</th><th>To</th><th>Missing</th><th></th></tr></thead><tbody>${gaps}</tbody></table>` : ''}
-    <button class="btn primary" id="u-import">Import into my usage library</button></div>`;
+    <button class="btn primary" id="u-import">Import into Meter data</button></div>`;
 }
 
 async function viewUsage() {
-  view().innerHTML = `<h1>My usage</h1><p class="sub">Your <b>measured</b> historical electricity readings. They are kept separate from experiment runs: past usage is not the outcome of a schedule you did not actually run.</p><div id="err"></div>
+  view().innerHTML = `<h1>Meter data</h1><p class="sub">Your <b>measured</b> historical electricity readings: preview how a file will be read, import it, use it as your baseline, compare it with a schedule or reconcile it with a bill. To use a file as the result of an experiment run, attach it from that experiment's Runs step.</p><div id="err"></div>
   <div class="grid g21"><div class="panel"><h2>Import a meter export</h2>
     <div class="field"><label for="u-file">File</label><input id="u-file" type="file" accept=".csv,.txt,text/csv"></div>
     <div class="field"><label for="u-csv">or paste CSV text</label><textarea id="u-csv" spellcheck="false" placeholder="timestamp,power_kw&#10;2026-03-03T16:00:00,0.40"></textarea></div>
     <p class="hint">Download your readings from your utility's consumer portal or smart-meter app (with your consent, they are your data). No demo data is provided.</p>
     ${Sources.srcFields('msrc', null, 'meter')}</div>
-  <div class="panel"><h2>How to read it</h2><div class="grid g2">
+  <div class="panel"><h2>About this file</h2><div class="grid g2"><div class="field"><label for="u-tz">Time zone of timestamps without an offset</label><input id="u-tz" value="UTC" placeholder="e.g. Europe/London"></div><div class="field"><label for="u-prov">Provenance of this file</label><select id="u-prov"><option value="real_meter">real meter export</option><option value="unknown">origin unknown (labelled unverified)</option></select></div><div class="field"><label for="u-src">Where the file came from</label><input id="u-src" maxlength="120" placeholder="e.g. DISCOM consumer portal, smart-meter app"></div></div>
+    <details class="adv"><summary>Advanced: columns, units, number and date format, resampling</summary><div class="grid g2">
     <div class="field"><label for="u-tscol">Timestamp column</label><input id="u-tscol" placeholder="auto"></div>
     <div class="field"><label for="u-valcol">Value column</label><input id="u-valcol" placeholder="auto"></div>
     <div class="field"><label for="u-kind">Readings are</label><select id="u-kind"><option value="">auto</option><option value="power">average power</option><option value="interval_energy">energy per interval</option><option value="cumulative">cumulative meter register</option></select></div>
     <div class="field"><label for="u-unit">Unit</label><select id="u-unit"><option value="">auto</option><option>kW</option><option>W</option><option>kWh</option><option>Wh</option></select></div>
-    <div class="field"><label for="u-tz">Time zone of timestamps without an offset</label><input id="u-tz" value="UTC" placeholder="e.g. Europe/London"></div>
     <div class="field"><label for="u-marks">Timestamp marks the interval</label><select id="u-marks"><option value="start">start</option><option value="end">end</option></select></div>
     <div class="field"><label for="u-dec">Decimal separator</label><select id="u-dec"><option value=".">. (1.5)</option><option value=",">, (1,5)</option></select></div>
     <div class="field"><label for="u-delim">Delimiter</label><select id="u-delim"><option value="">auto</option><option value=",">,</option><option value=";">;</option><option value="\\t">tab</option></select></div>
     <div class="field"><label for="u-fmt">Timestamp format (if not ISO-8601)</label><input id="u-fmt" placeholder="e.g. %d/%m/%Y %H:%M"></div>
     <div class="field"><label for="u-resample">Resample to (minutes)</label><input id="u-resample" type="number" min="1" placeholder="keep"></div>
-    <div class="field"><label for="u-roll">Register rollover (kWh)</label><input id="u-roll" type="number" min="1" placeholder="none"></div>
-    <div class="field"><label for="u-prov">Provenance of this file</label><select id="u-prov"><option value="real_meter">real meter export</option><option value="unknown">origin unknown (labelled unverified)</option></select></div>
-    <div class="field"><label for="u-src">Where the file came from</label><input id="u-src" maxlength="120" placeholder="e.g. DISCOM consumer portal, smart-meter app"></div></div>
+    <div class="field"><label for="u-roll">Register rollover (kWh)</label><input id="u-roll" type="number" min="1" placeholder="none"></div></div></details>
     <button class="btn primary" id="u-prev" style="width:100%">Preview interpretation</button></div></div>
   <div id="u-res"></div>
   <div class="panel"><h2>Library</h2><div id="u-lib">Loading&hellip;</div></div><div id="u-detail"></div>`;
@@ -117,15 +115,15 @@ async function viewUsage() {
       <p class="hint">Weekdays: ${s.weekday_days} day(s), weekends: ${s.weekend_days} day(s).</p>
       <div class="row"><button class="btn" id="u-base">${HH.baseline_import_id === id ? 'Stop using as baseline' : 'Use as my household baseline'}</button>
         <span class="dim">New experiments then start from this measured background load instead of the always-on load you entered.</span></div></div>
-      <div class="panel"><h2>My actual electricity usage vs optimised schedule</h2>
+      <details class="panel"><summary><b>Compare my actual usage with an optimised schedule</b></summary>
         <div class="field"><label for="u-exp">Experiment</label><select id="u-exp">${exps.map((e) => `<option value="${esc(e.id)}">${esc(e.name)} (${esc(e.id)})</option>`).join('') || '<option value="">no experiments yet</option>'}</select></div>
-        <button class="btn primary" id="u-cmp">Compare</button><div id="u-cmpres"></div></div>
-      <div class="panel"><h2>Reconcile with my bill</h2><p class="hint">Copy one billing period from your real bill. WATTWISE prices this file's readings for that period with your tariff and compares the units and the amount. It passes only if the readings cover the whole period and both differ by at most the tolerance.</p>
+        <button class="btn primary" id="u-cmp">Compare</button><div id="u-cmpres"></div></details>
+      <details class="panel"><summary><b>Reconcile with my bill</b></summary><p class="hint">Copy one billing period from your real bill. WATTWISE prices this file's readings for that period with your tariff and compares the units and the amount. It passes only if the readings cover the whole period and both differ by at most the tolerance.</p>
         <div class="grid g2"><div class="field"><label for="r-from">Billing period from</label><input id="r-from" type="date"></div><div class="field"><label for="r-to">to (inclusive)</label><input id="r-to" type="date"></div>
           <div class="field"><label for="r-kwh">Units billed (kWh)</label><input id="r-kwh" type="number" step="0.01" min="0"></div><div class="field"><label for="r-amt">Amount for this period (before arrears)</label><input id="r-amt" type="number" step="0.01" min="0"></div>
           <div class="field"><label for="r-tol">Tolerance (%)</label><input id="r-tol" type="number" step="0.1" min="0.1" max="20" value="2"></div></div>
         ${Sources.srcFields('rsrc', { source_type: 'user_provided', source_name: 'household owner', verification: 'user_supplied' }, 'tariff')}
-        <button class="btn primary" id="r-go" ${HH.tariff_id ? '' : 'disabled'}>Reconcile</button>${HH.tariff_id ? '' : ' <span class="hint">Select your tariff in Household setup first.</span>'}<div id="r-res"></div></div>`;
+        <button class="btn primary" id="r-go" ${HH.tariff_id ? '' : 'disabled'}>Reconcile</button>${HH.tariff_id ? '' : ' <span class="hint">Select your tariff in Household setup first.</span>'}<div id="r-res"></div></details>`;
     $('#u-base').addEventListener('click', async () => {
       try { await saveHousehold({ ...HH, baseline_import_id: HH.baseline_import_id === id ? null : id }); toast('Household baseline updated', true); await lib(); await detail(id); } catch (e) { toast(e.message); }
     });

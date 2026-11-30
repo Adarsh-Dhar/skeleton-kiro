@@ -83,7 +83,8 @@ def test_duplicates_and_disorder_are_flagged(client):
         ({"csv": quarter_hours([1, 1]).replace("T16:15", "T18:15")}, "maximum supported interval"),
         ({"csv": CSV_HEAD + "2026-03-03T16:00:00,1\n", "unit": "MW"}, "kW"),
         ({"csv": CSV_HEAD + "2026-03-03T16:00:00,1\n", "tariff_id": "nope"}, "not found"),
-        ({"csv": CSV_HEAD + "2026-03-03T16:00:00,1\n", "tariff": tariff("x", [{"label": "a", "start": 0, "end": 5, "price": 1}])}, "gaps"),
+        ({"csv": CSV_HEAD + "2026-03-03T16:00:00,1\n", "tariff": tariff("x", [{"label": "a", "start": 0, "end": 24, "price": 1},
+                                                                         {"label": "b", "start": 6, "end": 8, "price": 1}])}, "overlap"),
     ],
 )
 def test_unusable_files_are_rejected_clearly(client, body, fragment):

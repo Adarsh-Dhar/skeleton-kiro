@@ -31,7 +31,7 @@ def test_default_tariffs_are_valid():
 @pytest.mark.parametrize(
     "periods,fragment",
     [
-        ([{"label": "a", "start": 0, "end": 12, "price": 0.1}], "gaps"),
+        ([{"label": "a", "start": -1, "end": 12, "price": 0.1}], "hours in"),
         ([{"label": "a", "start": 0, "end": 24, "price": 0.1}, {"label": "b", "start": 6, "end": 8, "price": 0.2}], "overlap"),
         ([{"label": "a", "start": 0, "end": 24, "price": -1}], "price must be between"),
         ([{"label": "a", "start": 5, "end": 5, "price": 0.1}], "differ"),
@@ -41,6 +41,15 @@ def test_default_tariffs_are_valid():
 def test_invalid_tariffs_are_explained(periods, fragment):
     issues = validate_tariff({"name": "x", "periods": periods})
     assert any(fragment in i for i in issues), issues
+
+
+def test_partial_coverage_is_allowed_and_unpriced_hours_cost_nothing():
+    partial = {"name": "x", "periods": [{"label": "day", "start": 8, "end": 20, "price": 0.2}]}
+    assert validate_tariff(partial) == []
+    assert price_at(partial, 12.0) == 0.2 and price_at(partial, 23.0) is None
+    m = summarise([(12.0, 2.0), (23.0, 2.0)], partial)  # each reading is 2 kW x 0.25 h = 0.5 kWh
+    assert m["energy_cost"] == pytest.approx(0.5 * 0.2)  # only the 8-20 kWh are priced
+    assert m["cost_by_period"]["unpriced"]["kwh"] == pytest.approx(0.5)
 
 
 def test_blank_tariff_name_and_excess_demand_charge_are_rejected():
@@ -181,7 +190,8 @@ def test_store_rejects_invalid_duplicate_and_unknown(tmp_path):
     s = TariffStore(_db(tmp_path))
     _seed(s)
     with pytest.raises(TariffError):
-        s.save({"name": "bad", "periods": [{"label": "x", "start": 0, "end": 5, "price": 0.1}]})
+        s.save({"name": "bad", "periods": [{"label": "x", "start": 0, "end": 24, "price": 0.1},
+                                            {"label": "y", "start": 6, "end": 8, "price": 0.2}]})  # overlapping periods
     with pytest.raises(TariffError):
         s.save({"name": "Flat Rate", "periods": FLAT["periods"]})  # same name as a stored tariff
     with pytest.raises(KeyError):

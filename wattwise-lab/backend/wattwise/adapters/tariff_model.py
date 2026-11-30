@@ -1,7 +1,7 @@
 """Generic tariff model (backwards compatible with the original time-of-use tariffs).
 
-A tariff is a dict. The original fields are unchanged: ``name``, ``periods`` [{label, start, end, price}] tiling the day,
-``demand_charge_per_kw`` (charged on the day's peak). Every extension below is OPTIONAL; a tariff without any of them is
+A tariff is a dict. The original fields are unchanged: ``name``, ``periods`` [{label, start, end, price}] (they may cover part of the
+day: uncovered hours are unpriced), ``demand_charge_per_kw`` (charged on the day's peak). Every extension below is OPTIONAL; a tariff without any of them is
 priced by exactly the original code path, so existing tariffs and experiments produce identical costs.
 
 Extensions (generic structure only; real values must come from the user's own tariff/bill):
@@ -167,8 +167,12 @@ def _split_by_tiers(t: dict[str, Any], before: float, e: float) -> list[tuple[fl
 
 
 def price_interval(t: dict[str, Any], hod: float, e_kwh: float, cum_import_kwh: float, month: int | None, day_type: str | None) -> dict[str, Any]:
-    """Charges for one interval of ``e_kwh`` (negative = export). Returns label, energy charge, export credit, import kWh."""
-    p = period_for(t, hod, month, day_type)
+    """Charges for one interval of ``e_kwh`` (negative = export). Returns label, energy charge, export credit, import kWh.
+    Hours no period covers are unpriced: the slice costs nothing but its energy still counts toward tier thresholds."""
+    try:
+        p = period_for(t, hod, month, day_type)
+    except ValueError:
+        return {"label": "unpriced", "charge": 0.0, "credit": 0.0, "import_kwh": max(e_kwh, 0.0), "export_kwh": max(-e_kwh, 0.0)}
     label = p.get("label") or f"{p['start']}-{p['end']}"
     price = float(p["price"])
     if e_kwh >= 0:

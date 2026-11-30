@@ -95,7 +95,7 @@ def configure_household(page):
 def test_fresh_installation_has_no_example_data(page):
     page.goto(page.base + "/")
     page.wait_for_selector("#day .empty")
-    assert "Configuration required" in page.inner_text("#day") and "No experiments yet" in page.inner_text("#dash")
+    assert "Configuration required" in page.inner_text("#day") and "No experiments yet" in page.inner_text("#recent")
     assert page.query_selector("#demo") is None and page.query_selector("#mine") is None  # no demo experiment
     assert page.evaluate("fetch('/api/tariffs').then(r => r.json())") == []
     hh = page.evaluate("fetch('/api/household').then(r => r.json())")
@@ -126,7 +126,7 @@ def test_whole_workflow_without_touching_the_terminal(page):
     assert "Projected from your inputs" in page.inner_text("#day")
 
     # 3. schedule simulator: moving a slider re-prices the day
-    page.click("#nav a[data-nav=simulator]")
+    page.click("a.btn:has-text('Try a schedule')")
     page.wait_for_selector("#out svg.chart")
     before = page.inner_text("#out .kpi >> nth=0")
     page.fill("#s-charge_start", "24")
@@ -136,7 +136,8 @@ def test_whole_workflow_without_touching_the_terminal(page):
     shot(page, "3-simulator")
 
     # 4. experiment designer: invalid input is rejected with a readable message, then a valid design is generated
-    page.click("#nav a[data-nav=new]")
+    page.click("#nav a[data-nav=experiments]")
+    page.click("a.btn:has-text('New experiment')")
     page.wait_for_selector("#f")
     assert page.input_value("#cap") == "7.2" and page.input_value("[data-hi=charge_power_kw]") == "7.2"
     page.fill("[data-lo=charge_start]", "29")
@@ -148,10 +149,13 @@ def test_whole_workflow_without_touching_the_terminal(page):
     page.fill("[data-lo=charge_start]", "19")
     page.fill("[data-hi=charge_start]", "29")
     page.select_option("#method", "full_factorial")
+    page.evaluate("document.querySelectorAll('#f details').forEach(d => d.open = true)")
     page.fill("#lat", "0")
     page.click("#f button[type=submit]")
     page.wait_for_selector("#go")
-    assert "Inputs and their sources" in page.inner_text("#view") and "USER SUPPLIED" in page.inner_text("#view")
+    assert "Inputs and their sources" in page.inner_text("#view")
+    page.click("summary:has-text('Inputs and their sources')")  # source snapshot is behind a disclosure
+    assert "USER SUPPLIED" in page.inner_text("#view")
     shot(page, "5-design")
 
     # 5. run it and watch progress
@@ -166,16 +170,14 @@ def test_whole_workflow_without_touching_the_terminal(page):
     page.keyboard.press("Escape")
 
     # 6. analysis
-    page.click("#nav a[data-nav=analysis]")
-    page.click("text=Open analysis")
+    page.click(".tabs a:has-text('Insights')")
     page.wait_for_selector(".reco h3")
     assert "Cheapest feasible schedule" in page.inner_text(".reco h3")
     page.wait_for_selector("text=What moves the cost")
     shot(page, "7-analysis")
 
     # 7. optimisation: suggest, then run the suggestion
-    page.click("#nav a[data-nav=optimise]")
-    page.click("text=Open optimisation")
+    page.click(".tabs a:has-text('Improve')")
     page.wait_for_selector("#best svg.chart")
     page.click("#suggest")
     page.wait_for_selector("#sug .panel")
@@ -186,8 +188,7 @@ def test_whole_workflow_without_touching_the_terminal(page):
     page.wait_for_function("document.querySelectorAll('.chip.opt').length >= 1 && document.querySelectorAll('.chip.queued, .chip.running').length === 0", timeout=60000)
 
     # 8. reports: the inputs and their sources are part of the report
-    page.click("#nav a[data-nav=reports]")
-    page.click("text=Open reports")
+    page.click(".tabs a:has-text('Export')")
     page.wait_for_selector("iframe")
     page.wait_for_selector("a:has-text('Schedules (CSV)')")
     html = page.evaluate("fetch(document.querySelector('iframe').src).then(r => r.text())")
@@ -197,17 +198,18 @@ def test_whole_workflow_without_touching_the_terminal(page):
         page.click("a:has-text('Report (JSON)')")
     assert dl.value.suggested_filename.endswith("-report.json")
 
-    # 9. meter preview: the user's own export (here a test file), no demo button
-    page.click("#nav a[data-nav=meter]")
-    assert page.query_selector("#d1") is None and page.query_selector("#d2") is None
-    page.fill("#csv", meter_csv())
-    page.click("#prev")
-    page.wait_for_selector("#res .kpis")
-    assert "readings every 15 min" in page.inner_text("#res")
+    # 9. meter data: the one preview/import pipeline, the user's own export (here a test file), no demo button
+    page.click("#nav a[data-nav=usage]")
+    page.wait_for_selector("#u-csv")
+    assert page.query_selector("#u-demo") is None
+    page.fill("#u-csv", meter_csv())
+    page.click("#u-prev")
+    page.wait_for_selector("#u-res .kpis")
+    assert "15 min" in page.inner_text("#u-res")
     shot(page, "10-meter")
 
-    # 10. dashboard now lists the experiment with its saving
-    page.click("#nav a[data-nav=dash]")
+    # 10. the Experiments list shows the experiment with its saving
+    page.click("#nav a[data-nav=experiments]")
     page.wait_for_selector("tr.clickable")
     assert "%" in page.inner_text("tr.clickable")
     assert page.errors == [], page.errors
@@ -253,10 +255,11 @@ def test_user_text_is_escaped_in_the_browser(page):
     page.wait_for_selector("#f")
     page.fill("#name", "<img src=x onerror=window.__xss=1>")
     page.select_option("#method", "ofat")
+    page.evaluate("document.querySelectorAll('#f details').forEach(d => d.open = true)")
     page.fill("#lat", "0")
     page.click("#f button[type=submit]")
     page.wait_for_url("**/#/e/*/design")  # the hash changes before the design view has rendered
-    page.wait_for_function("document.querySelector('h1') && document.querySelector('h1').innerText !== 'Experiment designer'")
+    page.wait_for_function("document.querySelector('h1') && document.querySelector('h1').innerText !== 'New experiment'")
     page.wait_for_selector("text=Combinations to measure")
     assert page.evaluate("window.__xss") is None
     assert "<img src=x" in page.inner_text("h1")  # shown literally, not interpreted
@@ -285,11 +288,13 @@ def test_my_usage_library_baseline_and_comparison(page):
     page.wait_for_selector("text=Stop using as baseline")
     hh = page.evaluate("fetch('/api/household').then(r => r.json())")
     assert hh["saved"] and hh["settings"]["baseline_import_id"]
+    page.click("#u-detail details:has(#u-cmp) summary")
     page.click("#u-cmp")
     page.wait_for_selector("text=Estimated savings")
     out = page.inner_text("#u-cmpres")
     assert "PROJECTED" in out and "MEASURED" in out
     # bill reconciliation: the test file covers only part of 3 March, so it must NOT reconcile (coverage is reported)
+    page.click("#u-detail details:has(#r-go) summary")
     page.fill("#r-from", "2026-03-03")
     page.fill("#r-to", "2026-03-03")
     page.fill("#r-kwh", "10")
@@ -392,4 +397,15 @@ def test_synthetic_files_cannot_be_imported_from_the_ui(page):
     page.wait_for_selector("#u-prov")
     options = page.eval_on_selector_all("#u-prov option", "os => os.map(o => o.value)")
     assert "synthetic_demo" not in options and options == ["real_meter", "unknown"]
+    assert page.errors == [], page.errors
+
+
+def test_four_item_navigation_and_legacy_routes(page):
+    """Navigation has four destinations; the old module routes resolve to the screen that owns the job."""
+    fresh(page, "#/")
+    page.wait_for_selector("#kpis")
+    assert page.eval_on_selector_all("#nav a", "els => els.map(e => e.dataset.nav)") == ["dash", "household", "experiments", "usage"]
+    for old, new in [("#/analysis", "#/experiments"), ("#/optimise", "#/experiments"), ("#/reports", "#/experiments"), ("#/meter", "#/usage")]:
+        fresh(page, old)
+        page.wait_for_function("(h) => location.hash === h", arg=new)
     assert page.errors == [], page.errors

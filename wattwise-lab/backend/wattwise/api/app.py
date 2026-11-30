@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import date
@@ -65,6 +66,7 @@ from wattwise.services.meter_library import preview as meter_preview_fn
 from wattwise.services.tariffs import TariffError
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[3]
+log = logging.getLogger("wattwise.api")
 METHOD_INFO = {
     "full_factorial": "Every combination of the chosen levels of each schedule variable. Most information; run count grows quickly.",
     "fractional_factorial": "A fraction of the full grid (aliasing is reported). Needs three or more factors to save runs.",
@@ -169,6 +171,11 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, data
     @app.exception_handler(TrialforgeError)
     async def _tf(_: Request, exc: Exception):
         return JSONResponse({"detail": [_issue("sdk", str(exc))]}, status_code=400)
+
+    @app.exception_handler(Exception)
+    async def _unexpected(request: Request, exc: Exception):
+        log.error("unhandled error on %s %s", request.method, request.url.path, exc_info=(type(exc), exc, exc.__traceback__))
+        return JSONResponse({"detail": [_issue("server", "internal error")]}, status_code=500)
 
     # ------------------------------------------------------------ meta
     @app.get("/api/health")

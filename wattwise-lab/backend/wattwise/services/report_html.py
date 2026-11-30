@@ -54,5 +54,4 @@ th,td{{border:1px solid #cfdad3;padding:.25rem .5rem;text-align:left;font-varian
 <h2>Factor effects on daily cost (low to high of tested range)</h2>{_table(["factor", "cost change", "p", "significant"], eff)}
 <h2>ANOVA (Type II)</h2>{_table(["term", "SS", "df", "F", "p"], anova) if anova else "<p>Not available (insufficient residual degrees of freedom).</p>"}
 <h2>All schedules (projected outcomes unless imported from a meter)</h2>{_table(["#", "status", "EV start", "charger kW", "appliances", "cost", "kWh", "peak kW", "charge %", "feasible"], rows)}
-<h2>Limitations</h2><ul>{"".join(f"<li>{e(x)}</li>" for x in rec.get("caveats", []) + report.get("limitations", []))}</ul>
 <p><small>Generated {e(str(report.get("generated_at", "")))} - spec hash {e(str(report.get("reproducibility", {}).get("specification_hash", ""))[:16])}</small></p></body></html>"""

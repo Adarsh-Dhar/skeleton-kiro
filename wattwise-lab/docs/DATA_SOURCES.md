@@ -67,7 +67,7 @@ Where to get it: your DISCOM's **smart-meter consumer portal or app**, or the sm
 
 How to enter it:
 
-1. In **My usage**, choose provenance `real meter export` and say where the file came from.
+1. In **Meter data**, choose provenance `real meter export` and say where the file came from.
 2. Map the columns and time zone (`Asia/Kolkata` for timestamps without an offset).
 3. Preview, import, then press **Use as my household baseline**.
 
@@ -147,7 +147,7 @@ utility's real documents, not guessed.
 
 ## 7. Bill reconciliation and sign-off
 
-**Reconcile with my bill** (*My usage → open an import*, or `POST /api/reconcile`) prices one billing period of your meter export
+**Reconcile with my bill** (*Meter data → open an import*, or `POST /api/reconcile`) prices one billing period of your meter export
 with your tariff, then compares the kWh and the amount with the figures printed on your bill. It passes only when the readings
 cover at least 99 % of the period and both differences are within the tolerance (default 2 %). Every attempt is stored
 (`GET /api/reconciliations`).

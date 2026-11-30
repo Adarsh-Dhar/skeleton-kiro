@@ -22,7 +22,7 @@ function auditBox(a) {
 }
 const signoffBox = (a) => `<h3>Real-data sign-off: ${a.signoff.passed ? '<span class="chip prov-m">PASSED</span>' : '<span class="chip prov-s">NOT PASSED</span>'}</h3>
   <ul style="list-style:none;padding-left:0">${a.signoff.criteria.map((c) => `<li>${c.passed ? '&#9745;' : '&#9744;'} ${esc(c.criterion)}</li>`).join('')}</ul>
-  <p class="hint">Bill reconciliation is on <a href="#/usage">My usage</a> (open an import, then "Reconcile with my bill").</p>`;
+  <p class="hint">Bill reconciliation is on <a href="#/usage">Meter data</a> (open an import, then "Reconcile with my bill").</p>`;
 function examplesBox(list) {
   if (!list || !list.length) return '';
   return `<div class="errors"><b>Copies of the old built-in examples</b> (saved before source tracking; not used):<ul>${list.map((x, i) => `<li><code>${esc(x.input)}</code> ${esc(Object.entries(x.values).filter(([k, v]) => !['source', 'id', 'in_baseline', 'name'].includes(k) && v !== null && v !== undefined).map(([k, v]) => `${k} ${v}`).join(', '))}
@@ -68,12 +68,31 @@ async function viewHousehold() {
     if (t.periods.some((p) => p.days || p.months || p.weekdays)) t.simulation_day = { month: parseInt($('#tsimm').value, 10) || 1, day_type: $('#tsimd').value };
     return t;
   };
+  const num = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+  const tariffProblems = (t) => {
+    const probs = [];
+    if (!t.name.trim()) probs.push('give the tariff a name');
+    if (!t.periods.length) probs.push('add at least one price period');
+    t.periods.forEach((p, i) => {
+      const n = i + 1;
+      if (!num(p.start, 0, 24)) probs.push(`period ${n}: "From" must be a number from 0 to 24`);
+      if (!num(p.end, 0, 24)) probs.push(`period ${n}: "To" must be a number from 0 to 24`);
+      if (!num(p.price, 0, 10)) probs.push(`period ${n}: price must be a number from 0 to 10 per kWh`);
+    });
+    (t.tiers || []).forEach((tr, i) => { if (tr.up_to_kwh !== null && !num(tr.up_to_kwh, 0.0001, 1e9)) probs.push(`tier ${i + 1}: "Up to kWh" must be a positive number or left empty`); });
+    return probs;
+  };
+  const setSaveState = (t) => {
+    const bad = tariffProblems(t).length > 0;
+    ['#tnew', '#tsave'].forEach((s) => { const b = $(s); if (b) { b.disabled = bad; b.title = bad ? 'Fill in every required field first' : ''; } });
+  };
   const validate = async () => {
     const t = readTariff(); editing = { ...editing, ...t };
+    setSaveState(t);
     if (t.periods.some((p) => Number.isNaN(p.price))) { $('#tvalid').innerHTML = '<div class="note">Enter the price of every period from your bill or tariff order.</div>'; $('#tband').innerHTML = ''; return; }
     try {
       const r = await api('POST', '/api/tariffs/validate', t);
-      $('#tvalid').innerHTML = r.valid ? '<div class="note info">Prices cover all 24 hours with no gaps or overlaps.</div>' : `<div class="errors" role="alert"><ul>${r.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
+      $('#tvalid').innerHTML = r.valid ? '<div class="note info">No overlapping periods. Hours not covered by any period are unpriced (they cost nothing).</div>' : `<div class="errors" role="alert"><ul>${r.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
       $('#tband').innerHTML = r.valid ? bandBar({ periods: t.periods }) : '';
     } catch (e) { $('#tvalid').innerHTML = errorsBox(e); }
   };
@@ -88,11 +107,9 @@ async function viewHousehold() {
   const example = current && current.source_status && !current.source_status.usable;
   view().innerHTML = `<h1>Household setup</h1><p class="sub">Enter your own data: the tariff from your bill, your appliances, your car and your meter readings. Every value needs its source. Nothing is filled in for you, and results are projections from these inputs.</p><div id="err"></div>
   <div id="ready">${readinessBox(st)}</div>${examplesBox(st.example_values)}<div id="audit"></div>
-  <div class="grid g2"><div>
-    <div class="panel"><h2>Electricity tariff</h2>
+  <div class="panel"><h2>Electricity tariff</h2>
       ${META.tariffs.length ? '' : '<div class="note info">No tariff yet. Enter your tariff from your latest electricity bill or your DISCOM\u2019s current tariff order, then press <b>Save tariff</b>.</div>'}
-      <div class="field"><label for="tsel">Tariff</label><select id="tsel"><option value="">&mdash; none selected &mdash;</option>${META.tariffs.map((t) => `<option value="${esc(t.id)}" ${t.id === HH.tariff_id ? 'selected' : ''}>${esc(t.name)}${t.source_status && !t.source_status.usable ? ' (example, not usable)' : ''}</option>`).join('')}<option value="__new" ${creating && META.tariffs.length ? 'selected' : ''}>+ New tariff</option></select></div>
-      ${current ? `<p class="hint">Status: ${Sources.badge(current.source_status)} ${Sources.summary(current.source)}</p>` : ''}
+      ${current ? `<p class="hint">Editing tariff: <b>${esc(current.name)}</b> &middot; Status: ${Sources.badge(current.source_status)} ${Sources.summary(current.source)}</p>` : '<p class="hint">No tariff selected yet: fill in the form below and press <b>Save tariff</b>.</p>'}
       ${example ? '<div class="errors" role="alert">This tariff is a built-in example from an earlier version, not a real tariff. It cannot be used for any calculation: enter your own tariff and delete this one.</div>' : ''}
       <div class="grid g2"><div class="field"><label for="tname">Name</label><input id="tname" value="${val(editing.name)}" maxlength="60" placeholder="e.g. LT-1 Domestic 2025-26"></div>
         <div class="field"><label for="tutil">Utility (DISCOM)</label><input id="tutil" value="${val(editing.utility)}" maxlength="120"></div>
@@ -123,7 +140,7 @@ async function viewHousehold() {
       </details>
       <div id="tvalid"></div>
       <div class="row">${creating ? '<button type="button" class="btn primary" id="tnew">Save tariff</button>' : '<button type="button" class="btn primary" id="tsave">Save changes</button><button type="button" class="btn" id="tnew">Save as new tariff</button><button type="button" class="btn danger" id="tdel">Delete</button>'}</div></div>
-  </div><div>
+  <div class="grid g2 top">
     <div class="panel" id="evpanel"><h2>Electric vehicle</h2>
       <div class="field"><label class="inline"><input type="checkbox" id="noev" ${evSeed && !st.ev_draft?.example ? '' : 'checked'}> No EV (schedule appliances only)</label></div>
       ${st.ev_draft && !HH.ev ? (st.ev_draft.example ? '<div class="errors">The saved EV is a copy of the example EV earlier versions filled in. Untick "No EV" only if these are your car\u2019s real values, and choose their source.</div>'
@@ -141,15 +158,17 @@ async function viewHousehold() {
       <p class="hint">The needed charge is the constraint: no schedule that leaves the car below it is ever recommended. Your plug-in time and charger capacity are today's schedule, the baseline every saving is measured against.</p></fieldset></div>
     <div class="panel" id="apppanel"><h2>Appliances</h2><div class="scroll"><table><thead><tr><th>Name</th><th>kW</th><th>Hours</th><th>Movable</th><th>Usual start</th><th></th></tr></thead><tbody id="apps">${apps()}</tbody></table></div>
       <div class="row" style="margin:8px 0"><button type="button" class="btn small" id="adda">Add appliance</button><span class="hint">Usual start is when you run it today. Movable appliances may be rescheduled; the others always run at their usual start.</span></div></div>
+  </div>
     <div class="panel" id="basepanel"><h2>Background load</h2>
-      ${HH.baseline_import_id ? `<div class="note info">Using the measured profile of meter import <b>${esc(HH.baseline_import_id)}</b> (set on <a href="#/usage">My usage</a>). The value below is only used without it.</div>` : '<p class="hint">Best: import your meter readings on <a href="#/usage">My usage</a> and use them as the baseline. Otherwise enter your measured always-on load.</p>'}
+      ${HH.baseline_import_id ? `<div class="note info">Using the measured profile of meter import <b>${esc(HH.baseline_import_id)}</b> (set on <a href="#/usage">Meter data</a>). The value below is only used without it.</div>` : '<p class="hint">Best: import your meter readings on <a href="#/usage">Meter data</a> and use them as the baseline. Otherwise enter your measured always-on load.</p>'}
       <div class="field"><label for="base">Always-on load (kW)</label><input id="base" type="number" step="0.01" min="0" max="5" value="${val(HH.base_load_kw)}" placeholder="measured, e.g. night-time meter reading"></div>
       <div id="bsrcwrap">${Sources.srcFields('bsrc', HH.base_load_source || null, 'base_load')}</div></div>
     <div class="note" id="hdirty" role="status" hidden>Unsaved changes: press <b>Save household settings</b> or they are lost on reload.</div>
+    <div id="hsave-why"></div>
     <button type="button" class="btn primary" id="hsave" style="width:100%;padding:12px">Save household settings</button>
     <div class="row" style="margin-top:8px"><button type="button" class="btn" id="hreset" style="flex:1">Clear configuration</button>
       <button type="button" class="btn" id="hrestore" style="flex:1" ${st.backup?.available ? '' : 'disabled'}>Restore backup${st.backup?.updated_at ? ` (${esc(String(st.backup.updated_at).slice(0, 16))})` : ''}</button></div>
-    <p class="hint">Saved on the server (available in every browser on this installation). Clearing keeps a backup you can restore. <a href="/api/inputs/export.json" download>Export all inputs with their sources</a></p></div></div>`;
+    <p class="hint">Saved on the server (available in every browser on this installation). Clearing keeps a backup you can restore. <a href="/api/inputs/export.json" download>Export all inputs with their sources</a></p>`;
   renderPeriods(); renderTiers(); validate();
   api('GET', '/api/audit').then((a) => { if ($('#audit')) $('#audit').innerHTML = auditBox(a); }).catch(() => { /* the audit is advisory */ });
   const showEv = () => { const off = $('#noev').checked; $('#evfields').disabled = off; $('#evfields').style.opacity = off ? '.45' : '1'; };
@@ -157,20 +176,19 @@ async function viewHousehold() {
   $('#addtier').addEventListener('click', () => { editing = { ...editing, ...readTariff(), tiers: [...readTiers(), { up_to_kwh: null, adder_per_kwh: null }] }; renderTiers(); validate(); });
   $('#tiers').addEventListener('click', (e) => { const b = e.target.closest('[data-tdel]'); if (!b) return; const t = readTiers(); t.splice(+b.dataset.tdel, 1); editing = { ...editing, ...readTariff(), tiers: t }; renderTiers(); validate(); });
   $('#tadv').addEventListener('input', validate); $('#tadv').addEventListener('change', validate);
-  $('#tsel').addEventListener('change', async () => {
-    const v = $('#tsel').value;
-    if (v === '__new') return viewHouseholdNewTariff();
-    HH.tariff_id = v || null;
-    try { await saveHousehold(); } catch (e) { toast(e.message); }
-    viewHousehold();
-  });
   $('#addp').addEventListener('click', () => { editing = { ...editing, ...readTariff() }; editing.periods.push({ label: '', start: 0, end: 24, price: null }); renderPeriods(); validate(); });
   $('#periods').addEventListener('click', (e) => { const b = e.target.closest('[data-del]'); if (!b) return; editing = { ...editing, ...readTariff() }; editing.periods.splice(+b.dataset.del, 1); renderPeriods(); validate(); });
-  $('#periods').addEventListener('input', validate); $('#tdemand').addEventListener('input', validate); $('#tname').addEventListener('input', validate);
+  $('#periods').addEventListener('input', validate); $('#periods').addEventListener('change', validate); $('#tdemand').addEventListener('input', validate); $('#tname').addEventListener('input', validate);
   const saveTariff = async (asNew) => {
     $('#err').innerHTML = '';
     try {
       const t = readTariff();
+      const problems = tariffProblems(t);
+      if (problems.length) {
+        $('#err').innerHTML = `<div class="errors" role="alert"><b>That was not accepted — fix these first:</b><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>`;
+        window.scrollTo(0, 0);
+        return;
+      }
       const saved = asNew ? await api('POST', '/api/tariffs', t) : await api('PUT', `/api/tariffs/${encodeURIComponent(HH.tariff_id)}`, t);
       await refreshTariffs(); HH.tariff_id = saved.id; await saveHousehold(); toast(asNew ? 'Tariff added' : 'Tariff saved', true); viewHousehold();
     } catch (e) { $('#err').innerHTML = errorsBox(e); window.scrollTo(0, 0); }
@@ -189,14 +207,77 @@ async function viewHousehold() {
     if (prev.in_baseline) a.in_baseline = prev.in_baseline;
     return a;
   });
+  // Save stays disabled until the form satisfies what the server requires, so invalid input can never be submitted:
+  // every appliance row complete (name, kW, hours, usual start — all required), sources filled in, and either a movable
+  // appliance or a fully configured EV.
+  const srcOk = (id) => {
+    const s = Sources.readSrc(id);
+    if (!s || !s.source_name.trim() || !s.source_type || !s.verification) return false;
+    return s.verification !== 'verified' || (s.document && s.collected_on && ['official', 'manufacturer', 'research_dataset'].includes(s.source_type));
+  };
+  const numOk = (id, lo, hi) => { const v = optVal(id); return v !== null && v >= lo && v <= hi; };
+  const appRowOk = (a, i) => {
+    const n = a.name.trim();
+    return n.length > 0 && n.length <= 40
+      && Number.isFinite(a.power_kw) && a.power_kw > 0 && a.power_kw <= 10
+      && Number.isFinite(a.duration_h) && a.duration_h > 0 && a.duration_h <= 8
+      && Number.isFinite(a.fixed_start) && a.fixed_start >= 16 && a.fixed_start < 40
+      && srcOk(`asrc-${i}`);
+  };
+  const evOk = () => {
+    if ($('#noev').checked) return true;
+    const init = optVal('#ev-init'), want = optVal('#ev-want'), eff = optVal('#ev-eff');
+    return numOk('#ev-bat', 10, 200) && eff !== null && eff > 0.5 && eff <= 1
+      && init !== null && init >= 0 && init <= 100 && want !== null && want >= 1 && want <= 100 && init < want
+      && $('#ev-plug').value !== '' && $('#ev-dep').value !== ''
+      && numOk('#ev-charger', 1.4, 350) && srcOk('evsrc') && srcOk('chsrc');
+  };
+  const householdProblems = () => {
+    const apps = readApps(), probs = [];
+    apps.forEach((a, i) => { if (!appRowOk(a, i)) probs.push(`appliance ${i + 1}: needs a name (max 40), power 0-10 kW, duration up to 8 h, a usual start and a source`); });
+    if (apps.length > 20 || apps.filter((a) => a.flexible).length > 20) probs.push('at most 20 appliances (20 movable)');
+    const names = apps.map((a) => a.name.trim().toLowerCase()).filter(Boolean);
+    if (new Set(names).size !== names.length) probs.push('appliance names must be unique');
+    if (!apps.some((a, i) => a.flexible && appRowOk(a, i)) && $('#noev').checked) probs.push('add at least one appliance you can move, or configure your EV');
+    if (!evOk()) probs.push('the EV needs battery, efficiency, charge levels, plug-in and departure times, charger capacity and sources');
+    if (optVal('#base') !== null && !srcOk('bsrc')) probs.push('the always-on load needs a source');
+    return probs;
+  };
+  const saveBtnState = () => {
+    const b = $('#hsave'); if (!b) return;
+    const probs = householdProblems();
+    b.disabled = probs.length > 0;
+    b.title = probs.length ? probs[0] + (probs.length > 1 ? ` (+${probs.length - 1} more)` : '') : '';
+    const why = $('#hsave-why');
+    if (why) why.innerHTML = probs.length ? `<div class="note" role="status"><b>Save household settings is disabled until:</b><ul class="warnlist" style="margin:6px 0 0">${probs.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>` : '';
+  };
+  const householdPayload = () => {
+    const noEv = $('#noev').checked, base = optVal('#base'), charger = optVal('#ev-charger');
+    return { tariff_id: HH.tariff_id || null, baseline_import_id: HH.baseline_import_id || null, appliances: readApps(),
+      base_load_kw: base, base_load_source: base === null ? null : Sources.readSrc('bsrc'),
+      ev: noEv ? null : { battery_kwh: optVal('#ev-bat'), efficiency: optVal('#ev-eff'), initial_soc_pct: optVal('#ev-init'), desired_charge_pct: optVal('#ev-want'),
+        plug_in_hour: $('#ev-plug').value ? toHours($('#ev-plug').value) : null, departure_hour: $('#ev-dep').value ? toHours($('#ev-dep').value) : null,
+        source: Sources.readSrc('evsrc'), ...(HH.ev?.in_baseline ? { in_baseline: true } : {}) },
+      charger_power_kw: noEv ? null : charger, charger_source: noEv || charger === null ? null : Sources.readSrc('chsrc') };
+  };
+  const persistHousehold = async () => { await saveHousehold(householdPayload()); };
+  let autoTimer = null;
+  const queueAutoSave = () => {
+    if ($('#hsave')?.disabled) return;
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(async () => {
+      try { await persistHousehold(); markDirty(false); } catch (_) { /* the manual Save button reports server validation errors */ }
+    }, 800);
+  };
   // Household edits are stored when you press Save (the server validates first); until then the form shows it is unsaved
   let dirty = false;
-  const markDirty = (on) => { dirty = on; $('#hdirty').hidden = !on; };
+  const markDirty = (on) => { dirty = on; $('#hdirty').hidden = !on; saveBtnState(); if (on) queueAutoSave(); };
   ['#evpanel', '#apppanel', '#basepanel'].forEach((sel) => { $(sel).addEventListener('input', () => markDirty(true)); $(sel).addEventListener('change', () => markDirty(true)); });
+  $('#noev')?.addEventListener('change', saveBtnState); saveBtnState();
   window.onbeforeunload = () => (dirty && $('#hsave') ? 'Unsaved household changes' : undefined);
   $('#adda').addEventListener('click', () => {
     appList = readApps();
-    if (appList.length >= 6) return toast('At most six appliances are supported');
+    if (appList.length >= 20) return toast('At most twenty appliances are supported');
     appList.push({ name: '', power_kw: null, duration_h: null, flexible: true, fixed_start: null, source: null });
     $('#apps').innerHTML = apps(); markDirty(true);
   });
@@ -210,14 +291,8 @@ async function viewHousehold() {
   $('#apps').addEventListener('click', (e) => { const b = e.target.closest('[data-adel]'); if (!b) return; appList = readApps(); appList.splice(+b.dataset.adel, 1); $('#apps').innerHTML = apps(); markDirty(true); });
   const saveAll = async () => {
     $('#err').innerHTML = '';
-    const noEv = $('#noev').checked, base = optVal('#base'), charger = optVal('#ev-charger');
-    const next = { tariff_id: HH.tariff_id || null, baseline_import_id: HH.baseline_import_id || null, appliances: readApps(),
-      base_load_kw: base, base_load_source: base === null ? null : Sources.readSrc('bsrc'),
-      ev: noEv ? null : { battery_kwh: optVal('#ev-bat'), efficiency: optVal('#ev-eff'), initial_soc_pct: optVal('#ev-init'), desired_charge_pct: optVal('#ev-want'),
-        plug_in_hour: $('#ev-plug').value ? toHours($('#ev-plug').value) : null, departure_hour: $('#ev-dep').value ? toHours($('#ev-dep').value) : null,
-        source: Sources.readSrc('evsrc'), ...(HH.ev?.in_baseline ? { in_baseline: true } : {}) },
-      charger_power_kw: noEv ? null : charger, charger_source: noEv || charger === null ? null : Sources.readSrc('chsrc') };
-    try { await saveHousehold(next); markDirty(false); toast('Household settings saved', true); viewHousehold(); } // validated and stored by the server
+    clearTimeout(autoTimer);
+    try { await persistHousehold(); markDirty(false); toast('Household settings saved', true); viewHousehold(); } // validated and stored by the server
     catch (e) { markDirty(true); $('#err').innerHTML = errorsBox(e); window.scrollTo(0, 0); }
   };
   $('#hsave').addEventListener('click', () => saveAll());
@@ -229,11 +304,4 @@ async function viewHousehold() {
     if (!confirm('Replace the current household settings with the backup?')) return;
     try { HSTATE = await api('POST', '/api/household/restore'); HH = HSTATE.settings; markDirty(false); toast('Backup restored', true); viewHousehold(); } catch (e) { $('#err').innerHTML = errorsBox(e); }
   });
-}
-// "+ New tariff": the same page with an empty tariff form (the household's tariff choice is not saved until a tariff is)
-async function viewHouseholdNewTariff() {
-  const keep = HH.tariff_id;
-  HH.tariff_id = null;
-  await viewHousehold();
-  HH.tariff_id = keep;
 }

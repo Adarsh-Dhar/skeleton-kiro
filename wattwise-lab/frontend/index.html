@@ -4,35 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WATTWISE LAB</title>
-<link rel="stylesheet" href="style.css?v=2026-11-27e">
+<link rel="stylesheet" href="style.css?v=2026-11-30f">
 </head>
 <body>
 <div class="shell">
   <aside class="rail">
     <a class="brand" href="#/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span class="brand-text"><b>Wattwise Lab</b><small>household electricity experiments</small></span></a>
-    <nav id="nav" aria-label="Screens">
-      <a href="#/" data-nav="dash">Energy dashboard</a>
-      <a href="#/household" data-nav="household">Household setup</a>
-      <a href="#/new" data-nav="new">Experiment designer</a>
-      <a href="#/simulator" data-nav="simulator">Schedule simulator</a>
-      <a href="#/analysis" data-nav="analysis">Analysis</a>
-      <a href="#/optimise" data-nav="optimise">Optimisation</a>
-      <a href="#/reports" data-nav="reports">Reports</a>
-      <a href="#/usage" data-nav="usage">My usage</a>
-      <a href="#/meter" data-nav="meter">Meter preview</a>
+    <nav id="nav" aria-label="Main">
+      <a href="#/" data-nav="dash"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9m6 10V5m6 14v-7m6 7H2"/></svg><span>Overview</span></a>
+      <a href="#/household" data-nav="household"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/></svg><span>Household</span></a>
+      <a href="#/experiments" data-nav="experiments"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6"/><path d="M10 3v5.5L4.5 17a2 2 0 0 0 1.8 3h11.4a2 2 0 0 0 1.8-3L14 8.5V3"/><path d="M7.5 14h9"/></svg><span>Experiments</span></a>
+      <a href="#/usage" data-nav="usage"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/></svg><span>Meter data</span></a>
     </nav>
-    <div class="api" id="api-status" title="backend status"><i class="led"></i><span>connecting</span></div>
+    <div class="rail-foot">
+      <div class="api" id="api-status" title="backend status"><i class="led"></i><span>connecting</span></div>
+      <div class="updated" id="updated">Last updated &mdash;</div>
+    </div>
   </aside>
   <div class="stage">
-    <div class="simulated" role="note">Your data only: every input is your own (bill, meter export, appliance labels, vehicle documents) or a cited source. Costs and schedules are projections from those inputs, not measurements.</div>
+    <div class="topbar"><div class="top-date" id="top-date"></div><div class="top-user"><span class="top-household" id="top-household">Household</span></div></div>
+    <div class="simulated" role="note"><b>Projected</b> = model results from your own inputs. <b>Measured</b> = readings you imported from your meter. Nothing here is filled in with example values.</div>
     <main id="view" aria-live="polite"></main>
   </div>
 </div>
 <div id="toast" class="toast" hidden></div>
-<script src="charts.js?v=2026-11-27e"></script>
-<script src="sources.js?v=2026-11-27e"></script>
-<script src="usage.js?v=2026-11-27e"></script>
-<script src="app.js?v=2026-11-27e"></script>
-<script src="household.js?v=2026-11-27e"></script>
+<script src="charts.js?v=2026-11-30f"></script>
+<script src="sources.js?v=2026-11-30f"></script>
+<script src="usage.js?v=2026-11-30f"></script>
+<script src="app.js?v=2026-11-30f"></script>
+<script src="household.js?v=2026-11-30f"></script>
 </body>
 </html>

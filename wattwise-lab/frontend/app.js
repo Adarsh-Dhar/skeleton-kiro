@@ -46,6 +46,18 @@ const toAbs = (h) => (h >= 16 ? h : h + 24); // the model's 24 h window starts a
 
 function setNav(key) { $$('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === key)); }
 function setLed(state, text) { $('#api-status').innerHTML = `<i class="led ${state}"></i><span>${esc(text)}</span>`; }
+const stamp = () => new Date().toLocaleTimeString('en-GB', { hour12: false });
+function setUpdated() { const el = $('#updated'); if (el) el.textContent = `Last updated ${stamp()}`; }
+function startClock() {
+  const tick = () => {
+    const now = new Date();
+    const date = now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    const td = $('#top-date'), hh = $('#top-household');
+    if (td) td.textContent = `${date} · ${stamp()}`;
+    if (hh) hh.textContent = HH?.name || 'Household';
+  };
+  tick(); setInterval(tick, 1000);
+}
 const kpi = (value, name, cls = '', note = '') => `<div class="kpi ${cls}"><b>${value}</b><span>${esc(name)}</span>${note ? `<small>${esc(note)}</small>` : ''}</div>`;
 
 /* ------------------------------------------------------------ modal */
@@ -79,7 +91,7 @@ async function loadHousehold() {
     if (!state.saved) {
       // values the owner saved in this browser; the server labels them (no source yet) and fills in nothing
       const own = { source_type: 'user_provided', source_name: 'household owner', verification: 'user_supplied', notes: 'saved in this browser before source tracking; confirm it' };
-      const body = { ...state.settings, ...legacy, ev: legacy.ev ? { ...legacy.ev, source: own } : null, appliances: legacy.appliances.slice(0, 6).map((a) => ({ ...a, source: own })),
+      const body = { ...state.settings, ...legacy, ev: legacy.ev ? { ...legacy.ev, source: own } : null, appliances: legacy.appliances.slice(0, 20).map((a) => ({ ...a, source: own })),
         base_load_source: legacy.base_load_kw !== undefined && legacy.base_load_kw !== null ? own : null, migrated_from: 'localStorage' };
       if (!META.tariffs.some((t) => t.id === body.tariff_id)) body.tariff_id = state.settings.tariff_id;
       try { state = await api('PUT', '/api/household', body); toast('Household settings moved from this browser to the server', true); }
@@ -101,9 +113,104 @@ const hhBody = (extra = {}) => ({ tariff_id: HH.tariff_id, ev: HH.ev, appliances
   ...(HH.charger_power_kw !== null && HH.charger_power_kw !== undefined && HH.ev ? { charger_capacity_kw: HH.charger_power_kw, charger_source: HH.charger_source } : {}),
   ...(HH.baseline_import_id ? { baseline_import_id: HH.baseline_import_id } : {}), ...extra });
 const isReady = () => !!HSTATE?.readiness?.ready;
-const notReady = (what) => `<div class="empty"><h2>Configuration required</h2><p>${esc(what)} needs your own inputs first. Nothing is filled in with example values.</p>
+const QUICK_FIELDS = ['tariff_id', 'base_load_kw', 'appliances']; // the missing inputs the quick-setup modal can collect
+const notReady = (what) => {
+  const missing = (HSTATE?.readiness?.missing || []).map((m) => m.field);
+  // the quick form can only help when every missing field it covers is actually fillable: a missing tariff
+  // needs at least one usable tariff in the library, otherwise the household page (new tariff) comes first
+  const hasUsableTariff = (META?.tariffs || []).some((t) => t.source_status?.usable !== false);
+  const quick = missing.some((f) => QUICK_FIELDS.includes(f)) && (!missing.includes('tariff_id') || hasUsableTariff);
+  return `<div class="empty"><h2>Configuration required</h2><p>${esc(what)} needs your own inputs first. Nothing is filled in with example values.</p>
   <ul class="warnlist" style="text-align:left;display:inline-block">${(HSTATE?.readiness?.missing || []).map((m) => `<li>${esc(m.message)}</li>`).join('')}</ul>
-  <p><a class="btn primary" href="#/household">Open household setup</a></p></div>`;
+  <p>${quick ? '<button type="button" class="btn primary aq-open">Enter your details</button> ' : ''}<a class="btn${quick ? '' : ' primary'}" href="#/household">${missing.includes('tariff_id') && !hasUsableTariff ? 'Create your tariff first' : 'Full household setup'}</a></p></div>`;
+};
+/* quick household setup: the same inputs as the household page, limited to what the readiness check is missing */
+let aqSeq = 0;
+const aqOpt = (v) => (v === null || v === undefined || Number.isNaN(v) ? '' : esc(v));
+const aqAppRowHtml = (uid, i, a) => `<tr data-aq-app data-src="${uid}-asrc-${i}"${a?.orig !== undefined ? ` data-orig="${a.orig}"` : ''}>
+  <td><input data-f="name" maxlength="40" value="${aqOpt(a?.name)}" placeholder="e.g. washing machine" aria-label="Appliance name"></td>
+  <td><input data-f="power_kw" type="number" step="0.01" min="0.01" max="10" value="${aqOpt(a?.power_kw)}" placeholder="rating plate" aria-label="Power kW" style="width:84px"></td>
+  <td><input data-f="duration_h" type="number" step="0.25" min="0.25" max="8" value="${aqOpt(a?.duration_h)}" aria-label="Duration hours" style="width:64px"></td>
+  <td><input data-f="flexible" type="checkbox" ${a?.flexible === false ? '' : 'checked'} aria-label="Can be moved"></td>
+  <td><input data-f="fixed_start" type="time" value="${a?.fixed_start === null || a?.fixed_start === undefined ? '' : toTime(a.fixed_start)}" aria-label="Usual start time"></td>
+  <td><button type="button" class="btn small danger" data-aq-del aria-label="Remove appliance">&times;</button></td></tr>
+  <tr class="srcrow"><td colspan="6">${Sources.srcFields(`${uid}-asrc-${i}`, a?.source || null, 'appliance')}</td></tr>`;
+function quickSetupHtml() {
+  const missing = new Set((HSTATE?.readiness?.missing || []).map((m) => m.field));
+  const uid = `aq${++aqSeq}`;
+  const secs = [];
+  if (missing.has('tariff_id')) {
+    const usable = META.tariffs.filter((t) => t.source_status?.usable !== false);
+    secs.push(`<div class="field"><label for="${uid}-tariff">Tariff</label>
+      ${usable.length ? `<select id="${uid}-tariff">${usable.map((t) => `<option value="${esc(t.id)}" ${t.id === HH.tariff_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`
+        : '<div class="note">No usable tariff in the library yet: create one in the full household setup first.</div>'}
+      <div class="hint">From your latest bill or the utility's tariff order.</div></div>`);
+  }
+  if (missing.has('base_load_kw')) secs.push(`<div class="field"><label for="${uid}-base">Always-on load, kW</label>
+    <input id="${uid}-base" type="number" step="0.01" min="0" max="5" value="${aqOpt(HH.base_load_kw)}" placeholder="measured, e.g. night-time meter reading">
+    <div class="hint">Your measured background load — or import meter readings on Meter data instead.</div></div>
+    <div id="${uid}-bsrcwrap">${Sources.srcFields(`${uid}-bsrc`, HH.base_load_source || null, 'base_load')}</div>`);
+  if (missing.has('appliances')) {
+    const apps = (HH.appliances || []).map((a, i) => ({ ...a, orig: i }));
+    const rows = (apps.length ? apps : [null]).map((a, i) => aqAppRowHtml(uid, i, a)).join('');
+    secs.push(`<h3 style="margin:14px 0 4px">Appliances you can move</h3>
+      <p class="hint">At least one must be movable — or set up your EV in the full household setup instead.</p>
+      <div class="scroll"><table><thead><tr><th>Name</th><th>kW</th><th>Hours</th><th>Movable</th><th>Usual start</th><th></th></tr></thead><tbody id="${uid}-apps">${rows}</tbody></table></div>
+      <div class="row" style="margin:8px 0"><button type="button" class="btn small" data-aq-add="${uid}">Add appliance</button></div>`);
+  }
+  const other = [...missing].filter((f) => !QUICK_FIELDS.includes(f));
+  return `<form class="aq-form" data-uid="${uid}"><div class="grid g2">${secs.join('')}</div>
+    ${other.length ? `<p class="hint">Also still needed (full household setup): ${other.map(esc).join(', ')}</p>` : ''}
+    <div id="${uid}-err"></div>
+    <div class="row" style="margin-top:10px"><button type="submit" class="btn primary">Save and continue</button>
+    <a class="btn" href="#/household">Full household setup</a></div></form>`;
+}
+function openQuickSetup() {
+  openModal(`<h2>Enter your details</h2><p class="sub">Saved to your household on the server; nothing is filled in with example values.</p>${quickSetupHtml()}`, (bg, close) => {
+    $$('a[href^="#/"]', bg).forEach((a) => a.addEventListener('click', close));
+    const form = $('.aq-form', bg), uid = form.dataset.uid;
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const err = $(`#${uid}-err`, bg); err.innerHTML = '';
+      const missing = new Set((HSTATE?.readiness?.missing || []).map((m) => m.field));
+      const next = { tariff_id: HH.tariff_id || null, baseline_import_id: HH.baseline_import_id || null, ev: HH.ev || null,
+        charger_power_kw: HH.charger_power_kw ?? null, charger_source: HH.charger_source || null,
+        appliances: HH.appliances || [], base_load_kw: HH.base_load_kw ?? null, base_load_source: HH.base_load_source || null };
+      if (missing.has('tariff_id')) {
+        if (!$(`#${uid}-tariff`, bg)) { err.innerHTML = '<div class="errors" role="alert">Create a tariff in the full household setup first — none exists yet.</div>'; return; }
+        next.tariff_id = $(`#${uid}-tariff`, bg).value || null;
+      }
+      if (missing.has('base_load_kw')) {
+        const bv = $(`#${uid}-base`, bg).value.trim();
+        next.base_load_kw = bv === '' ? null : parseFloat(bv);
+        next.base_load_source = next.base_load_kw === null ? null : Sources.readSrc(`${uid}-bsrc`, bg);
+      }
+      if (missing.has('appliances')) next.appliances = $$(`#${uid}-apps tr[data-aq-app]`, bg).map((tr) => {
+        const start = $('[data-f=fixed_start]', tr).value, orig = tr.dataset.orig !== undefined ? (HH.appliances || [])[+tr.dataset.orig] : null;
+        const a = { name: $('[data-f=name]', tr).value, power_kw: parseFloat($('[data-f=power_kw]', tr).value), duration_h: parseFloat($('[data-f=duration_h]', tr).value),
+          flexible: $('[data-f=flexible]', tr).checked, fixed_start: start ? toAbs(toHours(start)) : null, source: Sources.readSrc(tr.dataset.src, bg) };
+        if (orig?.id) a.id = orig.id;
+        if (orig?.in_baseline) a.in_baseline = true;
+        return a;
+      });
+      if (missing.has('appliances') && !next.appliances.some((a) => a.flexible)) { err.innerHTML = '<div class="errors" role="alert">Mark at least one appliance as movable — or set up your EV in the full household setup.</div>'; return; }
+      try { await saveHousehold(next); close(); toast('Household settings saved', true); route(); }
+      catch (e) { err.innerHTML = errorsBox(e); }
+    });
+  });
+}
+document.addEventListener('click', (ev) => {
+  const open = ev.target.closest('.aq-open');
+  if (open) { openQuickSetup(); return; }
+  const add = ev.target.closest('[data-aq-add]');
+  if (add) {
+    const uid = add.dataset.aqAdd, tbody = document.getElementById(`${uid}-apps`);
+    if (tbody) tbody.insertAdjacentHTML('beforeend', aqAppRowHtml(uid, $$(`#${uid}-apps tr[data-aq-app]`).length, null));
+    return;
+  }
+  const del = ev.target.closest('[data-aq-del]');
+  if (del) { const tr = del.closest('tr[data-aq-app]'); if (tr) { const nx = tr.nextElementSibling; if (nx?.classList.contains('srcrow')) nx.remove(); tr.remove(); } }
+});
 const EV_ONLY = ['charge_start', 'charge_power_kw']; // schedule factors that only exist when the household has a car
 const carKpi = (m, ok, sub) => (HH.ev ? kpi(fmt(m.departure_charge_pct, 0) + '%', 'car charge at departure', ok ? 'good' : 'bad', sub) : '');
 const tariffOf = (id) => META.tariffs.find((t) => t.id === id);
@@ -119,79 +226,266 @@ function bandBar(t) {
 }
 
 /* ------------------------------------------------------------ router */
-const TABS = [['design', 'Design'], ['runs', 'Run monitor'], ['analysis', 'Analysis'], ['optimise', 'Optimisation'], ['report', 'Report']];
+const TABS = [['design', 'Setup'], ['runs', 'Runs'], ['analysis', 'Insights'], ['optimise', 'Improve'], ['report', 'Export']];
+// old module-style routes now resolve to the screen that owns that job
+const REDIRECTS = { analysis: '#/experiments', optimise: '#/experiments', reports: '#/experiments', meter: '#/usage' };
 async function route() {
   clearInterval(pollTimer);
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (parts.length === 1 && REDIRECTS[parts[0]]) { location.replace(REDIRECTS[parts[0]]); return; }
   try {
-    if (!META) { META = await api('GET', '/api/meta'); HH = await loadHousehold(); }
+    if (!META) META = await api('GET', '/api/meta');
+    HH = await loadHousehold(); // household settings are server-side; refresh on every route so other tabs/API changes are used
     if (!parts.length) { setNav('dash'); return await viewDashboard(); }
     if (parts[0] === 'household') { setNav('household'); return await viewHousehold(); }
-    if (parts[0] === 'new') { setNav('new'); return await viewNew(); }
-    if (parts[0] === 'simulator') { setNav('simulator'); return await viewSimulator(); }
-    if (parts[0] === 'meter') { setNav('meter'); return await viewMeter(); }
+    if (parts[0] === 'experiments') { setNav('experiments'); return await viewExperiments(); }
+    if (parts[0] === 'new') { setNav('experiments'); return await viewNew(); }
+    if (parts[0] === 'simulator') { setNav('dash'); return await viewSimulator(); }
     if (parts[0] === 'usage') { setNav('usage'); return await viewUsage(); }
-    if (['analysis', 'optimise', 'reports'].includes(parts[0])) { setNav(parts[0]); return await viewPicker(parts[0]); }
     if (parts[0] === 'e' && parts[1]) {
       const tab = parts[2] || 'design';
-      setNav({ analysis: 'analysis', optimise: 'optimise', report: 'reports' }[tab] || 'dash');
+      setNav('experiments');
       const fn = { design: viewDesign, runs: viewRuns, analysis: viewAnalysis, optimise: viewOptimise, report: viewReport }[tab];
       if (fn) return await fn(parts[1]);
     }
-    view().innerHTML = '<div class="empty"><h2>Page not found</h2><a href="#/">Back to the dashboard</a></div>';
-  } catch (e) { view().innerHTML = errorsBox(e) + '<p><a href="#/">Back to the dashboard</a></p>'; }
+    view().innerHTML = '<div class="empty"><h2>Page not found</h2><a href="#/">Back to the overview</a></div>';
+  } catch (e) { view().innerHTML = errorsBox(e) + '<p><a href="#/">Back to the overview</a></p>'; }
 }
 window.addEventListener('hashchange', route);
 
 function expHeader(d, tab) {
-  return `<div class="row"><div><h1>${esc(d.name)}</h1><p class="sub">${esc(d.hypothesis || 'No hypothesis stated')}</p></div><div class="spacer"></div><div>${statusChip(d.status)}</div></div>
+  return `<p class="crumb"><a href="#/experiments">&larr; Experiments</a></p><div class="row"><div><h1>${esc(d.name)}</h1><p class="sub">${esc(d.hypothesis || 'No hypothesis stated')}</p></div><div class="spacer"></div><div>${statusChip(d.status)}</div></div>
     <div class="row"><div style="flex:1">${progress(d.counts.completed, d.runs_total)}</div><span class="dim">${d.counts.completed} of ${d.runs_total} schedules projected &middot; budget ${d.runs_total}/${d.run_budget}</span></div>
     ${d.legacy_inputs ? `<div class="errors" role="status"><b>Legacy experiment.</b> This experiment was ${esc(d.legacy_notice || '')}</div>` : ''}
     <div class="tabs">${TABS.map(([k, n]) => `<a href="#/e/${esc(d.id)}/${k}" class="${k === tab ? 'on' : ''}">${n}</a>`).join('')}</div>`;
 }
 const downloadLink = (href, text) => `<a class="btn" href="${esc(href)}" download>${esc(text)}</a>`;
 
-/* ------------------------------------------------------------ 1. energy dashboard */
+/* ------------------------------------------------------------ 1. overview: projected day + compact activity */
+const experimentTable = (list) => `<div class="scroll"><table><thead><tr><th>Experiment</th><th>Status</th><th>Progress</th><th>Design</th><th class="num">Best cost / day</th><th class="num">Saving</th><th>Created</th><th></th></tr></thead><tbody>
+  ${list.map((e) => `<tr class="clickable" data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b>${e.legacy_inputs ? ' <span class="chip prov-s" title="built on example inputs from an earlier version">EXAMPLE INPUTS</span>' : ''}<div class="dim mono">${esc(e.id)}</div></td><td>${statusChip(e.status)}</td>
+  <td style="min-width:150px">${progress(e.counts.completed, e.runs_total, 'sm')}<span class="dim">${e.counts.completed}/${e.runs_total}${e.counts.failed ? ` &middot; <span class="badc">${e.counts.failed} failed</span>` : ''}</span></td>
+  <td>${esc(methodName(e.design_method))}</td><td class="num">${e.best ? money(e.best.cost) : '&mdash;'}</td><td class="num">${e.best ? fmt(e.best.saving_pct, 0) + '%' : '&mdash;'}</td>
+  <td class="dim">${esc(e.created_at.slice(0, 16).replace('T', ' '))}</td><td><a class="btn small" href="#/e/${esc(e.id)}/design">Open</a></td></tr>`).join('')}</tbody></table></div>`;
+const experimentEmpty = () => `<div class="empty"><h2>No experiments yet</h2><p>Pick the variables you can control (when the car starts charging, how fast, when the dishwasher runs), project each combination from your inputs and let the optimiser find the cheapest schedule that still leaves the car ready.</p>
+  <p>${isReady() ? '<button class="btn primary" id="mine">Create experiment from my configuration</button> &nbsp; <a class="btn" href="#/new">Choose the details</a>' : '<a class="btn primary" href="#/household">Configure your household first</a>'}</p></div>`;
+const bindExperimentRows = (root) => {
+  $$('tr[data-id]', root).forEach((tr) => tr.addEventListener('click', (ev) => { if (!ev.target.closest('a')) location.hash = `#/e/${tr.dataset.id}/design`; }));
+  $('#mine', root)?.addEventListener('click', async () => {
+    try { const d = await api('POST', '/api/experiments', { ...hhBody(), name: 'My schedule', hypothesis: '' }); location.hash = `#/e/${d.id}/design`; } catch (e) { $('#err').innerHTML = errorsBox(e); }
+  });
+};
+const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 39) || 'appliance';
+const appKey = (a) => (a.id && String(a.id).trim() ? String(a.id).trim() : slug(a.name));
+const APP_COLOURS = ['var(--violet)', 'var(--amber)', 'var(--night)', 'var(--peak)', 'var(--good)', '#7c3aed', '#0891b2'];
+const shortDay = (iso) => { const d = new Date(`${iso}T00:00:00`); return `${MONTHS[d.getMonth()]} ${d.getDate()}`; };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const localISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const mondayOf = (iso) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return localISO(d); };
+
+const numv = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0); // numeric coercion (num() is a DOM selector helper)
+function projectedLoad(day) {
+  const steps = day?.steps || [], apps = (HH.appliances || []).map((a, i) => ({ key: appKey(a), label: a.name || `Appliance ${i + 1}`, colour: APP_COLOURS[i % APP_COLOURS.length] }));
+  const hasItems = steps.some((s) => s.by_appliance && Object.keys(s.by_appliance).length);
+  const keys = [['base', 'Background load', 'var(--night)'], ['ev', 'EV charging', 'var(--accent)']];
+  if (hasItems) apps.forEach((a) => keys.push([`app:${a.key}`, a.label, a.colour]));
+  else keys.push(['appliances', 'Appliances', 'var(--violet)']);
+  const vals = Object.fromEntries(keys.map(([k]) => [k, Array(24).fill(0)]));
+  steps.forEach((s) => {
+    const i = Math.max(0, Math.min(23, Math.floor(numv(s.t) - 16)));
+    vals.base[i] += numv(s.base) * 0.25; vals.ev[i] += numv(s.ev) * 0.25;
+    if (hasItems) Object.entries(s.by_appliance || {}).forEach(([id, kw]) => { if (vals[`app:${id}`]) vals[`app:${id}`][i] += numv(kw) * 0.25; });
+    else vals.appliances[i] += numv(s.appliances) * 0.25;
+  });
+  const labels = Array.from({ length: 24 }, (_, i) => clock(16 + i));
+  const series = keys.map(([k, label, colour]) => ({ label, colour, values: vals[k] })).filter((s) => s.values.some((v) => v > 0.0005));
+  return { labels, series };
+}
+function projectedItems(day) {
+  const totals = new Map();
+  (day?.steps || []).forEach((s) => {
+    const add = (k, v) => totals.set(k, (totals.get(k) || 0) + numv(v) * 0.25);
+    add('base', s.base); add('ev', s.ev);
+    if (s.by_appliance && Object.keys(s.by_appliance).length) Object.entries(s.by_appliance).forEach(([id, kw]) => add(`app:${id}`, kw));
+    else add('appliances', s.appliances);
+  });
+  const apps = (HH.appliances || []).map((a, i) => ({ key: appKey(a), label: a.name || `Appliance ${i + 1}`, colour: APP_COLOURS[i % APP_COLOURS.length] }));
+  const appMeta = Object.fromEntries(apps.map((a) => [`app:${a.key}`, [a.label, a.colour]]));
+  const meta = { base: ['Background load', 'var(--night)'], ev: ['EV charging', 'var(--accent)'], appliances: ['Appliances', 'var(--violet)'], ...appMeta };
+  return [...totals.entries()].filter(([, v]) => v > 0.005).map(([k, value]) => ({ label: meta[k]?.[0] || k, colour: meta[k]?.[1] || 'var(--accent)', value })).sort((a, b) => b.value - a.value);
+}
+function meterDays(summary) { return [...(summary?.days || [])].filter((d) => d.date).sort((a, b) => a.date.localeCompare(b.date)); }
+function usageBars(days, range, mode) {
+  const last = range === '7' ? days.slice(-7) : range === '30' ? days.slice(-30) : days;
+  if (mode === 'daily') return last.map((d) => ({ label: shortDay(d.date), tick: shortDay(d.date), total: d.kwh, date: d.date,
+    title: `${d.date}: ${fmt(d.kwh, 2)} kWh, peak ${fmt(d.peak_kw, 2)} kW, ${Math.round(100 * d.coverage)}% covered${d.complete ? '' : ' (partial)'}`,
+    segments: [{ label: 'measured energy', value: d.kwh, colour: 'var(--accent)' }], note: d }));
+  const groups = new Map();
+  last.forEach((d) => {
+    const key = mode === 'monthly' ? d.date.slice(0, 7) : mondayOf(d.date);
+    if (!groups.has(key)) groups.set(key, { key, dates: [], completeKwh: 0, partialKwh: 0, peak: 0, coverage: 0, completeDays: 0 });
+    const g = groups.get(key); g.dates.push(d.date); g.peak = Math.max(g.peak, numv(d.peak_kw)); g.coverage += numv(d.coverage);
+    if (d.complete) { g.completeKwh += numv(d.kwh); g.completeDays++; } else g.partialKwh += numv(d.kwh);
+  });
+  return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key)).map((g) => {
+    const total = g.completeKwh + g.partialKwh, first = g.dates[0], lastDate = g.dates[g.dates.length - 1];
+    const label = mode === 'monthly' ? `${MONTHS[+first.slice(5, 7) - 1]} ${first.slice(0, 4)}` : `${shortDay(first)}–${shortDay(lastDate)}`;
+    return { label, tick: label, total, date: first, title: `${label}: ${fmt(total, 2)} kWh from ${g.dates.length} day(s), peak ${fmt(g.peak, 2)} kW, mean coverage ${fmt(100 * g.coverage / g.dates.length, 0)}%`,
+      segments: [{ label: 'complete days', value: g.completeKwh, colour: 'var(--accent)' }, { label: 'partial days', value: g.partialKwh, colour: 'var(--amber)' }], note: g };
+  });
+}
+const barDetail = (bar, unit = 'kWh') => {
+  if (!bar) return '<p class="hint">Choose a bar to inspect that period.</p>';
+  const n = bar.note?.dates ? bar.note.dates.length : 1;
+  const complete = bar.note?.completeDays ?? (bar.note?.complete ? 1 : 0);
+  return `<div class="detail-box"><div class="row"><b>${esc(bar.label)}</b><span class="spacer"></span><span class="chip">${esc(unit)}</span></div>
+    <div class="sched">${`<div><b>${fmt(bar.total, 2)}</b><span>${esc(unit)} total</span></div><div><b>${fmt(bar.total / Math.max(1, n), 2)}</b><span>per day</span></div><div><b>${fmt(bar.note?.peak ?? bar.note?.peak_kw ?? 0, 2)} kW</b><span>peak</span></div><div><b>${complete}/${n}</b><span>complete days</span></div>`}</div>
+    <p class="hint">${esc(bar.title)}</p></div>`;
+};
+
 async function viewDashboard() {
-  view().innerHTML = `<div class="row"><div><h1>Energy dashboard</h1><p class="sub">What a day costs in your household, and what your experiments have found so far.</p></div><div class="spacer"></div><a class="btn primary" href="#/new">New experiment</a></div><div id="err"></div><div id="kpis" class="kpis"></div>
-    <div class="panel"><h2>A typical day with today's habits (projected)</h2><div id="day">Loading&hellip;</div></div><div class="panel"><h2>Experiments</h2><div id="dash">Loading&hellip;</div></div>`;
-  const cur = HSTATE?.current_schedule || {};
-  const usual = (HH.appliances || []).map((a) => `${a.name} at ${clock(a.fixed_start)}`).join(', ');
-  const drawDay = async () => {
-    if (!isReady()) { $('#day').innerHTML = notReady('A projected day'); return; }
-    const sim = await api('POST', '/api/simulate/day', hhBody());
-    const m = sim.metrics;
-    $('#day').innerHTML = `<div class="kpis">${kpi(money(m.energy_cost), 'cost per day', '', tariffOf(HH.tariff_id)?.name || '')}${kpi(fmt(m.energy_kwh, 1) + ' kWh', 'energy used')}${kpi(fmt(m.peak_power_kw, 1) + ' kW', 'peak demand')}
-      ${HH.ev ? carKpi(m, m.departure_charge_pct >= HH.ev.desired_charge_pct, `needs ${fmt(HH.ev.desired_charge_pct, 0)}%`) : ''}</div>
-      ${Charts.dayProfile({ steps: sim.steps, tariff: sim.tariff, departure: HH.ev?.departure_hour })}<p class="hint">Projected from your inputs: ${HH.ev ? `plugging in at ${clock(cur.charge_start)} at ${fmt(cur.charge_power_kw, 1)} kW; ` : ''}${esc(usual || 'no appliances')}. Background load: ${HH.baseline_import_id ? 'your measured meter profile' : 'the always-on load you entered'}. <a href="#/simulator">Try other schedules</a> &middot; <a href="#/household">Edit household</a></p>`;
+  let dashDay = null, dashMeter = null, meterPromise = null, costSel = 0, costRange = 'all', costMode = 'daily';
+  view().innerHTML = `<div class="row"><div><h1>Overview</h1><p class="sub">What a day costs in your household, what your meter history shows, and where your experiments stand.</p></div><div class="spacer"></div><a class="btn" href="#/simulator">Try a schedule</a><a class="btn primary" href="#/new">New experiment</a></div><div id="err"></div>
+    <div class="dash-grid">
+      <div class="panel dash-cost" id="day"><div class="empty" style="padding:24px">Loading&hellip;</div></div>
+      <div class="panel dash-trend" id="trend-card"><div class="empty" style="padding:24px">Loading&hellip;</div></div>
+      <div class="panel dash-energy" id="energy-card"><div class="empty" style="padding:24px">Loading&hellip;</div></div>
+      <div id="kpis" class="dash-stats"></div>
+      <div class="dash-bottom"><div id="spark-cards" class="spark-grid"></div><div class="panel bottom-tariff" id="tariff-card"></div><div id="reco-cards" class="reco-stack"></div></div>
+    </div>
+    <div class="panel"><div class="row"><h2>Recent experiments</h2><div class="spacer"></div><a href="#/experiments">All experiments &rarr;</a></div><div id="recent">Loading&hellip;</div></div>`;
+
+  const loadMeter = () => {
+    if (!meterPromise) meterPromise = (async () => {
+      try {
+        const imports = await api('GET', '/api/meter/imports');
+        const id = HH.baseline_import_id || imports[0]?.import_id;
+        if (!id) return { imports, summary: null };
+        const summary = await api('GET', `/api/meter/imports/${encodeURIComponent(id)}/summary${HH.tariff_id ? `?tariff_id=${encodeURIComponent(HH.tariff_id)}` : ''}`);
+        return { imports, summary, import_id: id };
+      } catch (e) { return { imports: [], summary: null, error: e }; }
+    })();
+    return meterPromise;
   };
+
+  const renderCost = () => {
+    const el = $('#day'); if (!el) return;
+    const m = dashDay?.metrics;
+    const gauge = dashDay ? Charts.gauge({ value: m.energy_cost, max: m.energy_cost ? m.energy_cost * 1.6 : 1, valueText: money(m.energy_cost), caption: 'Projected day cost',
+      rows: [{ label: 'Budget', value: 'not set' }, { label: 'Usage', value: `${money(m.energy_cost)} per day` }], color: 'var(--accent)', width: 250, height: 210, label: 'projected daily cost gauge' })
+      : notReady('The cost card');
+    const days = meterDays(dashMeter?.summary), bars = usageBars(days, costRange, costMode);
+    costSel = Math.min(costSel, Math.max(0, bars.length - 1));
+    const selected = bars[costSel] || null;
+    const controls = `<div class="cost-controls"><label for="cost-range">Range</label><select id="cost-range">${[['all', 'All days'], ['7', 'Last 7 days'], ['30', 'Last 30 days']].map(([v, l]) => `<option value="${v}" ${costRange === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <label class="inline"><input type="checkbox" id="cost-weekly" ${costMode === 'weekly' ? 'checked' : ''}> Weekly</label><label class="inline"><input type="checkbox" id="cost-monthly" ${costMode === 'monthly' ? 'checked' : ''}> Monthly</label></div>`;
+    const chart = days.length ? Charts.stackedBars({ bars: bars.map((b, i) => ({ ...b, selected: i === costSel })), selected: costSel, width: 520, height: 280, unit: 'kWh', xLabel: costMode === 'daily' ? 'day' : costMode,
+      legend: costMode === 'daily' ? [{ label: 'measured energy', colour: 'var(--accent)' }] : [{ label: 'complete days', colour: 'var(--accent)' }, { label: 'partial days', colour: 'var(--amber)' }], label: 'measured daily energy' })
+      : `<div class="empty"><h2>No measured days yet</h2><p>Weekly and monthly bars need an imported meter file. The gauge still shows the projected day from your household inputs.</p><a class="btn" href="#/usage">Import meter data</a></div>`;
+    el.innerHTML = `<div class="cost-split"><div class="cost-gauge">${gauge}<p class="hint">${dashDay ? 'Projected from your inputs; no daily budget is configured.' : 'Configure the household to project a day.'}</p></div>
+      <div class="cost-right"><h3>Measured usage</h3>${controls}<div id="cost-chart">${chart}</div><div id="cost-detail">${barDetail(selected)}</div></div></div>`;
+    $('#cost-range')?.addEventListener('change', (e) => { costRange = e.target.value; costSel = 0; renderCost(); });
+    $('#cost-weekly')?.addEventListener('change', (e) => { costMode = e.target.checked ? 'weekly' : (costMode === 'weekly' ? 'daily' : costMode); if (e.target.checked) $('#cost-monthly').checked = false; costSel = 0; renderCost(); });
+    $('#cost-monthly')?.addEventListener('change', (e) => { costMode = e.target.checked ? 'monthly' : (costMode === 'monthly' ? 'daily' : costMode); if (e.target.checked) $('#cost-weekly').checked = false; costSel = 0; renderCost(); });
+    $$('#day [data-stack-index]').forEach((g) => g.addEventListener('click', () => { costSel = +g.dataset.stackIndex; renderCost(); }));
+  };
+
+  const renderEnergy = () => {
+    const el = $('#energy-card'); if (!el) return;
+    if (!dashDay) { el.innerHTML = notReady('The energy card'); return; }
+    const items = projectedItems(dashDay), load = projectedLoad(dashDay), m = dashDay.metrics;
+    el.innerHTML = `<h2>Energy consumption</h2><div class="energy-split"><div class="donut-side"><h3>Where the day\'s energy goes</h3>${Charts.donut({ segments: items, totalText: `${fmt(m.energy_kwh, 1)} kWh`, caption: 'per projected day', unit: 'kWh', width: 240, height: 250, label: 'projected energy by item' })}</div>
+      <div class="lines-side"><h3>Hourly load by item</h3>${Charts.smoothLines({ series: load.series, labels: load.labels, width: 620, height: 320, yLabel: 'average kW', readoutUnit: 'kWh', readoutScale: 1, label: 'hourly load by item' })}
+      <p class="hint">Projected from your inputs. The scrubber reads the energy each item uses in the selected hour.</p></div></div>`;
+  };
+
+  const renderTrend = () => {
+    const el = $('#trend-card'); if (!el) return;
+    const days = meterDays(dashMeter?.summary).slice(-14), vals = days.map((d) => d.kwh), labels = days.map((d) => shortDay(d.date));
+    el.innerHTML = `<h2>Energy trend</h2><p class="sub" style="margin-bottom:10px">Measured kWh per day${dashMeter?.summary?.import?.file_name ? ` · ${esc(dashMeter.summary.import.file_name)}` : ''}</p>
+      ${vals.length > 1 ? Charts.areaMini({ values: vals, labels, width: 320, height: 160, color: 'var(--accent)', label: 'measured daily energy trend' }) : '<div class="empty" style="padding:22px"><h2>Not enough history</h2><p>Import at least two days of meter readings to draw the trend.</p><a class="btn" href="#/usage">Open Meter data</a></div>'}`;
+  };
+
+  const statCard = (value, unit, name, note, icon) => `<div class="kpi stat-kpi"><div class="stat-top"><span class="stat-icon">${icon}</span><b>${value}</b></div><span>${esc(name)}</span>${note ? `<small>${esc(note)}</small>` : ''}<em>${esc(unit)}</em></div>`;
+  const ICON_BOLT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>';
+  const ICON_PEAK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>';
+  const renderStats = (ov) => {
+    const m = ov.baseline_day?.metrics;
+    $('#kpis').innerHTML = statCard(m ? fmt(m.energy_kwh, 1) : '&mdash;', 'kWh', 'Energy per projected day', m ? 'model estimate' : 'not configured', ICON_BOLT)
+      + statCard(m ? fmt(m.peak_power_kw, 1) : '&mdash;', 'kW', 'Peak demand', m ? 'projected maximum' : 'not configured', ICON_PEAK);
+  };
+
+  const renderSpark = (ov) => {
+    const days = meterDays(dashMeter?.summary), energyVals = days.slice(-20).map((d) => d.kwh), energyMean = ov.baseline_day?.metrics ? null : dashMeter?.summary?.daily_energy_kwh?.mean;
+    const periods = Object.values(ov.baseline_day?.cost_by_period || {}), periodVals = periods.map((p) => p.cost);
+    const exps = [...ov.experiments].sort((a, b) => a.created_at.localeCompare(b.created_at)), runVals = []; let acc = 0;
+    exps.forEach((e) => { acc += e.counts.completed; runVals.push(acc); });
+    const card = (title, value, unit, vals, colour, href, cta) => `<div class="panel spark-card"><div class="row"><h3 style="margin:0">${esc(title)}</h3><span class="spacer"></span><b>${value}</b></div><span class="dim">${esc(unit)}</span><div class="spark">${Charts.sparkline({ values: vals, width: 250, height: 44, color: colour, label: title })}</div><a class="btn small" href="${href}">${esc(cta)}</a></div>`;
+    $('#spark-cards').innerHTML =
+      card('Daily energy', energyVals.length ? fmt(dashMeter?.summary?.daily_energy_kwh?.mean ?? energyVals.reduce((a, b) => a + b, 0) / energyVals.length, 1) : '&mdash;', 'kWh mean', energyVals, 'var(--accent)', '#/usage', 'Meter data')
+      + card('Cost by tariff period', periodVals.length ? money(ov.baseline_day.metrics.energy_cost) : '&mdash;', 'projected / day', periodVals, 'var(--violet)', '#/simulator', 'Try a schedule')
+      + card('Schedules measured', ov.kpis.runs ? fmt(ov.kpis.runs, 0) : '&mdash;', 'completed runs', runVals, 'var(--amber)', '#/experiments', 'Experiments');
+  };
+
+  const renderTariff = () => {
+    const t = tariffOf(HH.tariff_id), el = $('#tariff-card'); if (!el) return;
+    if (!t) { el.innerHTML = `<h2>Current tariff</h2><div class="empty" style="padding:18px"><p>No tariff selected.</p><a class="btn" href="#/household">Choose tariff</a></div>`; return; }
+    const prices = (t.periods || []).map((p) => p.price).filter((p) => Number.isFinite(p));
+    const kv = (k, v) => `<div class="kv"><span>${esc(k)}</span><b>${v}</b></div>`;
+    el.innerHTML = `<div class="row"><h2 style="margin:0">Current tariff</h2><span class="spacer"></span><a class="btn small" href="#/household">More detail</a></div>
+      <div class="tariff-name">${esc(t.name)} ${Sources.badge(t.source_status, t.source)}</div>${bandBar(t)}
+      <div class="kv-list">${kv('Currency', esc(t.currency || 'not set'))}${kv('Demand charge', t.demand_charge_per_kw ? `${money(t.demand_charge_per_kw)} / kW` : 'none')}${kv('Periods', String((t.periods || []).length))}${kv('Price range', prices.length ? `${money(Math.min(...prices), 3)} – ${money(Math.max(...prices), 3)} / kWh` : 'not set')}</div>
+      <p class="hint">${esc(t.utility || '')}${t.consumer_category ? ` · ${esc(t.consumer_category)}` : ''}</p>`;
+  };
+
+  const renderReco = (ov) => {
+    const el = $('#reco-cards'); if (!el) return;
+    const bestExp = ov.experiments.filter((e) => e.best && e.best.saving_pct !== null && e.best.saving_pct !== undefined).sort((a, b) => b.best.saving_pct - a.best.saving_pct)[0];
+    const card = (tag, title, body, href, cta) => `<div class="panel reco-card"><span class="tag">${esc(tag)}</span><h3>${esc(title)}</h3><p>${body}</p><a class="btn small primary" href="${href}">${esc(cta)}</a></div>`;
+    el.innerHTML = bestExp ? card('Save money', `Best schedule saves ${fmt(bestExp.best.saving_pct, 0)}%`, `Projected ${money(bestExp.best.cost)} per day versus ${money(bestExp.baseline_cost)} on today's schedule. This is a model result from your inputs, not a measured bill.`, `#/e/${encodeURIComponent(bestExp.id)}/optimise`, 'Review schedule')
+      + card('Check first', 'Compare before changing habits', `Open the analysis for ${esc(bestExp.name)} to see the measured schedules and confidence behind the recommendation.`, `#/e/${encodeURIComponent(bestExp.id)}/analysis`, 'See evidence')
+      : card('Get started', 'Find your lowest-cost schedule', isReady() ? 'Create an experiment to project schedules from your tariff, household loads and charger constraint.' : 'Configure the household first; nothing is projected until your own inputs are complete.', isReady() ? '#/new' : '#/household', isReady() ? 'Design experiment' : 'Configure household');
+  };
+
+  const renderExperiments = (ov) => {
+    const el = $('#recent'); if (!el) return;
+    const list = ov.experiments.slice(0, 3);
+    el.innerHTML = list.length ? experimentTable(list) : experimentEmpty();
+    bindExperimentRows(el);
+  };
+
+  const drawDynamic = (ov) => { renderStats(ov); renderSpark(ov); renderTariff(); renderReco(ov); renderExperiments(ov); };
+  const draw = async (ov) => { ov = ov || await api('GET', '/api/overview'); drawDynamic(ov); return ov; };
+  try {
+    const first = await api('GET', '/api/overview');
+    dashDay = first.baseline_day; dashMeter = await loadMeter();
+    renderCost(); renderEnergy(); renderTrend();
+    await draw(first);
+    setUpdated();
+  } catch (e) { $('#err').innerHTML = errorsBox(e); }
+  poll(async () => { try { const ov = await draw(); setUpdated(); if (!ov.experiments.some((e) => isActive(e))) clearInterval(pollTimer); } catch (_) { /* transient */ } }, 2000);
+}
+
+/* ------------------------------------------------------------ 1b. experiments: the one list and entry point */
+async function viewExperiments() {
+  view().innerHTML = `<div class="row"><div><h1>Experiments</h1><p class="sub">Each experiment runs Setup &rarr; Runs &rarr; Insights &rarr; Improve &rarr; Export. Open one to continue where you left off.</p></div><div class="spacer"></div><a class="btn primary" href="#/new">New experiment</a></div><div id="err"></div>
+    <div class="panel"><div id="dash">Loading&hellip;</div></div>`;
   const draw = async () => {
     const ov = await api('GET', '/api/overview');
-    if (!$('#dash')) return ov;
-    const k = ov.kpis;
-    $('#kpis').innerHTML = kpi(k.experiments, 'experiments') + kpi(k.runs, 'schedules projected') + kpi(k.best_saving_pct === null ? '&mdash;' : fmt(k.best_saving_pct, 0) + '%', 'best saving found', k.best_saving_pct > 0 ? 'good' : '') + kpi(fmt(k.simulated_kwh, 0) + ' kWh', 'projected energy');
+    const el = $('#dash'); if (!el) return ov;
     const list = ov.experiments;
-    $('#dash').innerHTML = list.length ? `<div class="scroll"><table><thead><tr><th>Experiment</th><th>Status</th><th>Progress</th><th>Design</th><th class="num">Best cost / day</th><th class="num">Saving</th><th>Created</th><th></th></tr></thead><tbody>
-      ${list.map((e) => `<tr class="clickable" data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b>${e.legacy_inputs ? ' <span class="chip prov-s" title="built on example inputs from an earlier version">EXAMPLE INPUTS</span>' : ''}<div class="dim mono">${esc(e.id)}</div></td><td>${statusChip(e.status)}</td>
-      <td style="min-width:150px">${progress(e.counts.completed, e.runs_total, 'sm')}<span class="dim">${e.counts.completed}/${e.runs_total}${e.counts.failed ? ` &middot; <span class="badc">${e.counts.failed} failed</span>` : ''}</span></td>
-      <td>${esc(methodName(e.design_method))}</td><td class="num">${e.best ? money(e.best.cost) : '&mdash;'}</td><td class="num">${e.best ? fmt(e.best.saving_pct, 0) + '%' : '&mdash;'}</td>
-      <td class="dim">${esc(e.created_at.slice(0, 16).replace('T', ' '))}</td><td><a class="btn small" href="#/e/${esc(e.id)}/design">Open</a></td></tr>`).join('')}</tbody></table></div>`
-      : `<div class="empty"><h2>No experiments yet</h2><p>Pick the variables you can control (when the car starts charging, how fast, when the dishwasher runs), project each combination from your inputs and let the optimiser find the cheapest schedule that still leaves the car ready.</p>
-      <p>${isReady() ? '<button class="btn primary" id="mine">Create experiment from my configuration</button> &nbsp; <a class="btn" href="#/new">Choose the details</a>' : '<a class="btn primary" href="#/household">Configure your household first</a>'}</p></div>`;
-    $$('tr[data-id]').forEach((tr) => tr.addEventListener('click', (ev) => { if (!ev.target.closest('a')) location.hash = `#/e/${tr.dataset.id}/design`; }));
-    $('#mine')?.addEventListener('click', async () => {
-      try { const d = await api('POST', '/api/experiments', { ...hhBody(), name: 'My schedule', hypothesis: '' }); location.hash = `#/e/${d.id}/design`; } catch (e) { $('#err').innerHTML = errorsBox(e); }
-    });
+    el.innerHTML = list.length ? experimentTable(list) : experimentEmpty();
+    bindExperimentRows(el);
     return ov;
   };
-  try { await Promise.all([drawDay(), draw()]); } catch (e) { $('#err').innerHTML = errorsBox(e); }
+  try { await draw(); } catch (e) { $('#err').innerHTML = errorsBox(e); }
   poll(async () => { try { const ov = await draw(); if (!ov.experiments.some((e) => isActive(e))) clearInterval(pollTimer); } catch (_) { /* transient */ } }, 2000);
 }
 
 /* ------------------------------------------------------------ 2. household configuration: see household.js */
 /* ------------------------------------------------------------ 4. energy schedule simulator */
 async function viewSimulator() {
-  if (!isReady()) { view().innerHTML = `<h1>Schedule simulator</h1>${notReady('The schedule simulator')}`; return; }
+  if (!isReady()) { view().innerHTML = `<p class="crumb"><a href="#/">&larr; Overview</a></p><h1>Try a schedule</h1>${notReady('The schedule simulator')}`; return; }
   // S holds only the values the user moved; everything else stays at today's schedule from the household's own inputs
   const S = {}; let token = 0, baseSteps = null;
   const cur = HSTATE.current_schedule || {};
@@ -201,7 +495,7 @@ async function viewSimulator() {
   const limit = (k, v) => (k === 'charge_power_kw' && HH.charger_power_kw ? { ...v, high: HH.charger_power_kw } : v);
   const ctl = factorKeys().map((k) => { const v = limit(k, META.factors[k]); return `<div class="field"><label for="s-${k}">${esc(v.label)} <output id="o-${k}"></output></label>
     <input id="s-${k}" type="range" min="${v.low}" max="${v.high}" step="${v.clock ? 0.25 : 0.1}" value="${shown(k) ?? v.low}"></div>`; }).join('');
-  view().innerHTML = `<div class="row"><div><h1>Schedule simulator</h1><p class="sub">Move the sliders to see how one projected day changes: when the car charges, how fast, and when your movable appliances run.</p></div><div class="spacer"></div><button class="btn" id="reset">Back to today's schedule</button></div><div id="err"></div>
+  view().innerHTML = `<div class="row"><div><p class="crumb"><a href="#/">&larr; Overview</a></p><h1>Try a schedule</h1><p class="sub">Move the sliders to see how one projected day changes: when the car charges, how fast, and when your movable appliances run.</p></div><div class="spacer"></div><button class="btn" id="reset">Back to today's schedule</button></div><div id="err"></div>
     <div class="panel"><div class="simctl">${ctl}</div><p class="hint">Today's schedule comes from your household setup${HH.ev ? ` (plug in ${clock(cur.charge_start)}, ${fmt(cur.charge_power_kw, 1)} kW charger)` : ''}; appliances run at their usual start until you move the appliance slider.</p></div><div id="out" class="panel">Loading&hellip;</div>`;
   const labels = () => factorKeys().forEach((k) => { $(`#o-${k}`).textContent = k === 'appliance_start' && !(k in S) ? 'usual times' : fmtFactor(k, shown(k)); });
   const run = async () => {
@@ -235,28 +529,12 @@ function meterSummary(p) {
       ${q.row_log.length ? `<details><summary>Skipped and transformed rows (${q.row_log.length})</summary><div class="scroll"><table><tbody>${q.row_log.map((l) => `<tr><td class="num">${l.line ?? ''}</td><td>${esc(l.action)}</td><td>${esc(l.reason)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}` : ''}
     ${Charts.hourly({ profile: s.hourly_profile, tariff: p.tariff })}`;
 }
-async function viewMeter() {
-  view().innerHTML = `<h1>Meter import</h1><p class="sub">Preview a smart-meter CSV with columns <code>timestamp</code> and <code>power_kw</code> (or <code>power_w</code>). Readings are priced with the tariff you choose. To use a file as the result of an experiment run, attach it from that experiment's Run monitor.</p><div id="err"></div>
-    <div class="grid g21"><div class="panel"><h2>CSV data</h2><div class="field"><label for="file">Choose a file</label><input id="file" type="file" accept=".csv,text/csv"></div>
-      <div class="field"><label for="csv">or paste CSV text</label><textarea id="csv" spellcheck="false" placeholder="timestamp,power_kw&#10;2026-03-03T16:00:00,0.40"></textarea></div>
-      <p class="hint">Use your own meter export: download it from your utility's consumer portal or smart-meter app. No demo data is provided.</p></div>
-    <div class="panel"><h2>Options</h2><div class="field"><label for="unit">Power unit for a plain "power" column</label><select id="unit"><option>kW</option><option>W</option></select></div>
-      <div class="field"><label for="mt">Tariff</label>${tariffSelect('mt', HH.tariff_id)}</div><button class="btn primary" id="prev" style="width:100%">Preview readings</button></div></div><div id="res"></div>`;
-  let filename = 'meter.csv';
-  $('#file').addEventListener('change', async () => { const f = $('#file').files[0]; if (!f) return; filename = f.name; try { $('#csv').value = await readFileText(f); } catch (e) { $('#err').innerHTML = errorsBox(e); } });
-  $('#prev').addEventListener('click', async () => {
-    $('#err').innerHTML = ''; $('#res').innerHTML = '';
-    try { const p = await api('POST', '/api/meter/preview', { csv: $('#csv').value, unit: $('#unit').value, tariff_id: $('#mt').value, filename }); $('#res').innerHTML = `<div class="panel"><h2>Preview</h2>${meterSummary(p)}</div>`; }
-    catch (e) { $('#err').innerHTML = errorsBox(e); }
-  });
-}
-
 /* ------------------------------------------------------------ 3. experiment designer */
 async function viewNew() {
-  if (!isReady()) { view().innerHTML = `<h1>Experiment designer</h1>${notReady('An experiment')}`; return; }
+  if (!isReady()) { view().innerHTML = `<p class="crumb"><a href="#/experiments">&larr; Experiments</a></p><h1>New experiment</h1>${notReady('An experiment')}`; return; }
   const fdef = META.default_factors, t = tariffOf(HH.tariff_id);
-  view().innerHTML = `<h1>Experiment designer</h1><p class="sub">Choose which parts of the schedule to vary, set the range of each, and generate the set of combinations to measure.</p><div id="err"></div>
-  <form id="f" class="grid g21"><div>
+  view().innerHTML = `<p class="crumb"><a href="#/experiments">&larr; Experiments</a></p><h1>New experiment</h1><p class="sub">Choose which parts of the schedule to vary, set the range of each, and generate the set of combinations to measure.</p><div id="err"></div>
+  <form id="f" class="grid g21 top"><div>
     <div class="panel"><h2>Experiment</h2><div class="field"><label for="name">Name</label><input id="name" value="Schedule experiment" maxlength="80"></div>
       <div class="field"><label for="hyp">Hypothesis</label><textarea id="hyp" style="min-height:60px;font-family:var(--sans)" placeholder="What you expect, e.g. charging after 23:00 costs less and the car is still ready"></textarea></div></div>
     <div class="panel"><h2>Schedule variables</h2><div class="scroll"><table><thead><tr><th>Vary</th><th>Variable</th><th>Lowest</th><th>Highest</th><th>Allowed range</th></tr></thead><tbody>
@@ -269,6 +547,8 @@ async function viewNew() {
       <div class="field"><label for="cap">Charger capacity, kW</label><input id="cap" type="number" readonly value="${HH.ev ? esc(HH.charger_power_kw ?? '') : ''}" placeholder="no EV configured"><div class="hint">From your household setup (charger nameplate). Limits the charging power the experiment can try.</div></div>
       <div class="field"><label class="inline"><input type="checkbox" id="noev" ${HH.ev ? '' : 'checked disabled'}> Leave the EV out of this experiment</label><div class="hint">Then only appliance start times are varied; at least one appliance must be movable.${HH.ev ? '' : ' No EV is configured in your household.'}</div></div>
       <div class="field"><label for="asm">Appliance start times</label><select id="asm"><option value="shared">one shared start time</option><option value="per_appliance">a separate start time per movable appliance</option></select></div>
+      </div>
+      <details class="adv"><summary>Baseline, calendar and appliance ids</summary><div class="grid g2">
       <div class="field"><label for="dtype">Baseline day type</label><select id="dtype"><option value="">all days</option><option value="weekday">weekday</option><option value="weekend">weekend</option></select><div class="hint">Which meter-data profile is the background load.</div></div>
       <div class="field"><label for="wdate">Start date of the projected window</label><input id="wdate" type="date"><div class="hint">Optional. The window runs 16:00 to 16:00; steps after midnight are priced on the next date.</div></div>
       <div class="field"><label for="bill">Billing cycle consumption so far, kWh</label><input id="bill" type="number" step="0.001" min="0" max="1000000"><div class="hint" id="billnote">For tiered tariffs. Leave empty to start at 0.</div></div></div>
@@ -278,17 +558,17 @@ async function viewNew() {
       ${HH.ev ? `<tr id="evrow"><td>Car charging</td><td class="dim">&ndash;</td><td><input id="ev-inb" type="checkbox" ${HH.ev.in_baseline ? 'checked' : ''} aria-label="Car charging is already in the baseline"></td></tr>` : ''}</tbody></table></div>
       <p class="hint">Tick "already in baseline" for loads your meter data already contains; they are subtracted from it instead of counted twice. Ids must be lowercase letters, digits, "_" or "-".</p>
       ${HH.baseline_import_id ? `<label class="inline"><input type="checkbox" id="bexcl"> my baseline data does not contain the modelled appliances (skips the overlap check)</label>
-        <p class="hint">Without this, the meter data is checked for the modelled appliances and the experiment is blocked if they are found.</p>` : ''}</div>
+        <p class="hint">Without this, the meter data is checked for the modelled appliances and the experiment is blocked if they are found.</p>` : ''}</details></div>
     <div class="panel"><h2>Goal and constraint</h2><p style="margin:0 0 8px">Minimise the cost of one day on <b>${esc(t?.name || HH.tariff_id)}</b>.</p>
       <p style="margin:0 0 8px" id="constraint">${HH.ev ? `Constraint: the car must reach at least <b>${fmt(HH.ev.desired_charge_pct, 0)}%</b> by ${esc(toTime(HH.ev.departure_hour))}. Schedules below that are marked infeasible and never recommended.` : 'No EV, so there is no charge constraint.'} <a href="#/household">Change household settings</a></p>
       <label class="inline"><input type="checkbox" id="peak"> also reduce peak demand (adds a second objective)</label></div>
   </div><div>
     <div class="panel"><h2>Design</h2><div class="field"><label for="method">Method</label><select id="method">${META.methods.map((m) => `<option value="${m.id}">${esc(methodName(m.id))}</option>`).join('')}</select><div class="hint" id="mdesc"></div></div>
-      <div class="grid g2"><div class="field"><label for="levels">Levels per variable</label><input id="levels" type="number" min="2" max="5" value="3"></div><div class="field"><label for="reps">Replicates</label><input id="reps" type="number" min="1" max="10" value="1"></div>
+      <details class="adv"><summary>Design options: levels, replicates, budget, seed</summary><div class="grid g2"><div class="field"><label for="levels">Levels per variable</label><input id="levels" type="number" min="2" max="5" value="3"></div><div class="field"><label for="reps">Replicates</label><input id="reps" type="number" min="1" max="10" value="1"></div>
       <div class="field"><label for="cp">Centre points</label><input id="cp" type="number" min="0" max="10" value="2"></div><div class="field"><label for="nruns">Runs (random only)</label><input id="nruns" type="number" min="3" max="200" value="16"></div>
-      <div class="field"><label for="budget">Run budget</label><input id="budget" type="number" min="4" max="300" value="60"></div><div class="field"><label for="seed">Random seed</label><input id="seed" type="number" min="0" value="1"></div></div></div>
-    <div class="panel"><h2>Simulator</h2><div class="grid g2"><div class="field"><label for="lat">Seconds per run</label><input id="lat" type="number" step="any" min="0" max="5" value="0.3"></div><div class="field"><label for="retries">Retries on failure</label><input id="retries" type="number" min="0" max="5" value="1"></div>
-      <div class="field"><label for="fault">Injected fault rate, for testing (0&ndash;1)</label><input id="fault" type="number" step="any" min="0" max="1" value="0"></div></div><p class="hint">A fault rate above zero makes some first attempts fail, to show how retries and failures are handled.</p></div>
+      <div class="field"><label for="budget">Run budget</label><input id="budget" type="number" min="4" max="300" value="60"></div><div class="field"><label for="seed">Random seed</label><input id="seed" type="number" min="0" value="1"></div></div></details></div>
+    <details class="panel"><summary><b>Run settings</b> (seconds per run, retries, fault injection)</summary><div class="grid g2"><div class="field"><label for="lat">Seconds per run</label><input id="lat" type="number" step="any" min="0" max="5" value="0.3"></div><div class="field"><label for="retries">Retries on failure</label><input id="retries" type="number" min="0" max="5" value="1"></div>
+      <div class="field"><label for="fault">Injected fault rate, for testing (0&ndash;1)</label><input id="fault" type="number" step="any" min="0" max="1" value="0"></div></div><p class="hint">A fault rate above zero makes some first attempts fail, to show how retries and failures are handled.</p></details>
     <button class="btn primary" type="submit" style="width:100%;padding:12px">Generate experiment combinations</button></div></form>`;
   const md = () => { $('#mdesc').textContent = META.methods.find((m) => m.id === $('#method').value).description; };
   const hints = () => Object.entries(META.factors).forEach(([k, v]) => { if (v.clock) { $(`[data-lc="${k}"]`).textContent = clock(num(`[data-lo="${k}"]`) || 0); $(`[data-hc="${k}"]`).textContent = clock(num(`[data-hi="${k}"]`) || 0); } });
@@ -358,36 +638,24 @@ async function viewNew() {
   });
 }
 
-/* ------------------------------------------------------------ experiment pickers for Analysis / Optimisation / Reports */
-async function viewPicker(kind) {
-  const tab = { analysis: 'analysis', optimise: 'optimise', reports: 'report' }[kind];
-  const title = { analysis: 'Analysis', optimise: 'Optimisation', reports: 'Reports' }[kind];
-  const blurb = { analysis: 'Compare measured schedules, costs, factor effects, constraints and peak demand.', optimise: 'Find the cheapest schedule that still charges the car, and measure what the optimiser proposes.', reports: 'Download results and recommendations.' }[kind];
-  const list = await api('GET', '/api/experiments');
-  view().innerHTML = `<h1>${title}</h1><p class="sub">${blurb} Choose an experiment.</p><div class="panel">${list.length ? `<div class="scroll"><table><thead><tr><th>Experiment</th><th>Status</th><th class="num">Measured</th><th></th></tr></thead><tbody>
-    ${list.map((e) => `<tr><td><b>${esc(e.name)}</b><div class="dim mono">${esc(e.id)}</div></td><td>${statusChip(e.status)}</td><td class="num">${e.counts.completed}/${e.runs_total}</td><td><a class="btn small" href="#/e/${esc(e.id)}/${tab}">Open ${esc(title.toLowerCase())}</a></td></tr>`).join('')}</tbody></table></div>`
-    : '<div class="empty"><h2>No experiments yet</h2><p>Generate one first, run it, then come back here.</p><a class="btn primary" href="#/new">Design an experiment</a></div>'}</div>`;
-}
-
 /* ------------------------------------------------------------ experiment: design */
 async function viewDesign(id) {
   const d = await api('GET', `/api/experiments/${encodeURIComponent(id)}`);
   const queued = d.counts.queued + d.counts.created;
-  const keep = d.design.limitations || [];
-  view().innerHTML = expHeader(d, 'design') + `<div id="err"></div><div class="grid g21"><div class="panel"><h2>Combinations to measure</h2><div class="scroll"><table><thead><tr><th>#</th><th>Kind</th>${d.factors.map((f) => `<th>${esc(f.label)}</th>`).join('')}<th>Levels</th></tr></thead><tbody>
+  view().innerHTML = expHeader(d, 'design') + `<div id="err"></div><div class="grid g21 top"><div class="panel"><h2>Combinations to measure</h2><div class="scroll"><table><thead><tr><th>#</th><th>Kind</th>${d.factors.map((f) => `<th>${esc(f.label)}</th>`).join('')}<th>Levels</th></tr></thead><tbody>
     ${d.runs.map((r) => `<tr><td>${r.order + 1}</td><td class="dim">${esc(r.point_kind || (r.iteration ? 'optimiser' : 'design'))}</td>${d.factors.map((f) => `<td class="num">${esc(fmtFactor(f.name, r.configuration[f.name]))}</td>`).join('')}
     <td>${d.factors.map((f) => { const c = r.coded?.[f.name]; return c === undefined ? '' : `<span class="coded ${c < -0.01 ? 'm1' : c > 0.01 ? 'p1' : 'z'}">${fmt(c, 1)}</span>`; }).join(' ')}</td></tr>`).join('')}</tbody></table></div></div>
   <div><div class="panel"><h2>Design</h2><p style="margin:0">${esc(methodName(d.design.method))} &middot; ${d.design.runs_planned} schedules &middot; seed ${esc(d.design.seed)}</p>${d.design.resolution ? `<p class="hint">Resolution ${esc(d.design.resolution)}</p>` : ''}
-    ${d.design.generators ? `<p class="hint">Generators: ${esc([].concat(d.design.generators).join(', '))}</p>` : ''}${keep.length ? `<ul class="warnlist">${keep.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${d.design.generators ? `<p class="hint">Generators: ${esc([].concat(d.design.generators).join(', '))}</p>` : ''}
     <p class="hint">Run order is randomised by the SDK, so the order above is the order they will be measured.</p></div>
   <div class="panel"><h2>Household</h2><p style="margin:0">Tariff: <b>${esc(d.tariff)}</b></p>${d.household.ev ? `<p style="margin:4px 0 0">Car needs <b>${fmt(d.desired_charge_pct, 0)}%</b> by ${esc(toTime(d.household.ev.departure_hour))}</p>` : '<p style="margin:4px 0 0">No EV in this household</p>'}<p class="hint">${d.baseline_cost === null ? 'No baseline cost: this experiment was built on example inputs.' : `Today's schedule (projected): ${money(d.baseline_cost)} per day.`}</p>${baselineCheckBox(d.baseline_check)}${(d.notes || []).length ? `<ul class="warnlist">${d.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>
-  <div class="panel"><h2>Inputs and their sources</h2><p class="hint">Snapshot taken when this experiment was created. Every outcome below is projected from these inputs.</p>${Sources.table(d.input_sources)}</div>
+  <details class="panel"><summary><b>Inputs and their sources</b></summary><p class="hint">Snapshot taken when this experiment was created. Every outcome is projected from these inputs.</p>${Sources.table(d.input_sources)}</details>
   <button class="btn primary" id="go" style="width:100%;padding:12px" ${queued && !d.legacy_inputs ? '' : 'disabled'}>${d.legacy_inputs ? 'Legacy experiment: cannot be run' : queued ? `Project ${queued} schedules` : 'All schedules projected'}</button>
   <button class="btn" id="retire" style="width:100%;margin-top:8px">${d.legacy_inputs ? 'Retire this legacy experiment' : 'Retire experiment'}</button></div></div>`;
   $('#go').addEventListener('click', async () => { try { await api('POST', `/api/experiments/${encodeURIComponent(id)}/execute`); location.hash = `#/e/${id}/runs`; } catch (e) { $('#err').innerHTML = errorsBox(e); } });
   $('#retire').addEventListener('click', async () => {
     if (!confirm('Retire this experiment? It disappears from every list; nothing is deleted and it can be restored.')) return;
-    try { await api('POST', `/api/experiments/${encodeURIComponent(id)}/retire`); toast('Experiment retired', true); location.hash = '#/'; } catch (e) { $('#err').innerHTML = errorsBox(e); }
+    try { await api('POST', `/api/experiments/${encodeURIComponent(id)}/retire`); toast('Experiment retired', true); location.hash = '#/experiments'; } catch (e) { $('#err').innerHTML = errorsBox(e); }
   });
 }
 
@@ -438,7 +706,7 @@ function attachMeter(d, runId, done) {
     <div class="field"><label for="m-file">CSV file</label><input id="m-file" type="file" accept=".csv,text/csv"></div><div class="field"><label for="m-csv">or paste CSV</label><textarea id="m-csv" spellcheck="false"></textarea></div>
     <div class="grid g2"><div class="field"><label for="m-unit">Unit of a plain "power" column</label><select id="m-unit"><option>kW</option><option>W</option></select></div>
       <div class="field"><label for="m-soc">Car charge when it left (%)</label><input id="m-soc" type="number" min="0" max="100" step="1" placeholder="read it from the car or its app"></div></div>
-    <details id="m-adv"><summary>Other file formats (same reader as My usage)</summary>
+    <details id="m-adv"><summary>Other file formats (same reader as Meter data)</summary>
       <p class="hint">Use this for your supplier's export as-is: other column names, local times, energy per interval or a cumulative meter register. Leave it closed for a plain <code>timestamp,power_kw</code> file.</p>
       <label class="row" style="text-transform:none;letter-spacing:0"><input type="checkbox" id="m-advon" style="width:auto"> Read the file with these settings</label>
       <div class="grid g2">
@@ -489,7 +757,7 @@ async function viewAnalysis(id) {
       const good = rec.status === 'recommended';
       $('#an').innerHTML = `<div class="reco ${good ? '' : 'bad'}"><h3>${esc(rec.headline)}</h3>${good ? `<div class="sched">${Object.entries(rec.setup_text).map(([k, v]) => `<div><b>${esc(v)}</b><span>${esc(label(k))}</span></div>`).join('')}
         <div><b>${money(rec.expected.energy_cost)}</b><span>cost per day (today ${money(rec.baseline.energy_cost)})</span></div><div><b>${fmt(rec.expected.peak_power_kw, 1)} kW</b><span>peak (today ${fmt(rec.baseline.peak_power_kw, 1)} kW)</span></div></div>` : ''}
-        <ul>${rec.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul><details><summary>Caveats</summary><ul>${rec.caveats.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></details></div>
+        <ul>${rec.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>
       <div class="grid g2"><div class="panel"><h2>Daily cost of each schedule</h2>${Charts.runCosts({ rows: runs.map((r) => ({ id: r.run_id, cost: r.outcomes.energy_cost, feasible: r.feasible, best: r.run_id === a.best_run_id, label: schedLabel(r) })), baseline: base })}</div>
         <div class="panel"><h2>Cost against peak demand</h2>${Charts.costPeak({ points: runs.map((r) => ({ x: r.outcomes.peak_power_kw, y: r.outcomes.energy_cost, feasible: r.feasible, best: r.run_id === a.best_run_id, title: `${schedLabel(r)}: ${money(r.outcomes.energy_cost)}, ${fmt(r.outcomes.peak_power_kw, 1)} kW` })) })}</div></div>
       <div class="grid g2"><div class="panel"><h2>What moves the cost</h2>${Charts.effects({ items: eff })}<p class="hint">Bars show the change in daily cost from the low to the high end of each tested range (negative is cheaper). * = significant at ${fmt(a.alpha, 2)}. Whiskers: 95% interval.${a.effects.r_squared !== null && a.effects.r_squared !== undefined ? ` R&sup2; = ${fmt(a.effects.r_squared, 3)}.` : ''}</p>
@@ -497,7 +765,7 @@ async function viewAnalysis(id) {
       <div class="panel"><h2>Departure-charge constraint</h2><p class="hint" style="margin-top:0">${a.feasible_run_ids.length} schedules reached ${fmt(d.desired_charge_pct, 0)}%; ${a.infeasible.length} did not.</p>
         ${a.infeasible.length ? `<div class="scroll"><table><thead><tr><th>Schedule</th><th class="num">Cost</th><th class="num">Charge reached</th></tr></thead><tbody>${a.infeasible.map((i) => `<tr><td>${esc(schedLabel(a.runs[i.run_id] || {}))}</td><td class="num">${i.cost === null || i.cost === undefined ? '' : money(i.cost)}</td><td class="num">${esc((i.violations || []).map((v) => (v.value === undefined || v.value === null ? 'violated' : fmt(v.value, 0) + '%')).join(', '))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="good">Every measured schedule leaves the car ready.</p>'}</div></div>
       ${a.effects.anova ? `<div class="panel"><h2>ANOVA (Type II)</h2><div class="scroll"><table><thead><tr><th>Term</th><th class="num">Sum of squares</th><th class="num">df</th><th class="num">F</th><th class="num">p</th></tr></thead><tbody>${a.effects.anova.rows.map((r) => `<tr><td>${esc(String(r.term).split(':').map(label).join(' \u00d7 '))}</td><td class="num">${fmt(r.sum_squares, 4)}</td><td class="num">${fmt(r.df, 0)}</td><td class="num">${r.f_statistic === null ? '' : fmt(r.f_statistic, 3)}</td><td class="num">${r.p_value === null ? '' : Number(r.p_value).toPrecision(3)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
-      ${(a.warnings.length || a.limitations.length) ? `<div class="panel"><h2>Warnings and limitations</h2><ul class="warnlist">${[...a.warnings, ...a.limitations].map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}`;
+      ${a.warnings.length ? `<div class="panel"><h2>Warnings</h2><ul class="warnlist">${a.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}`;
     } catch (e) {
       $('#an').innerHTML = '';
       $('#err').innerHTML = e instanceof ApiError && e.status === 409 ? `<div class="note">${esc(e.message)}. <a href="#/e/${esc(id)}/runs">Open the run monitor</a>.</div>` : errorsBox(e);
@@ -560,6 +828,7 @@ async function viewReport(id) {
 
 /* ------------------------------------------------------------ boot */
 (async function boot() {
+  startClock();
   try { const h = await api('GET', '/api/health'); setLed('ok', `ready \u00b7 trialforge ${h.trialforge}`); } catch (_) { setLed('bad', 'backend unreachable'); }
   route();
 })();

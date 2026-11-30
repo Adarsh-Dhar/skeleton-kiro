@@ -168,7 +168,7 @@ class LabService:
             except (NotFound, baseline.BaselineUnavailable) as exc:
                 missing.append({"field": "baseline_import_id", "message": str(exc)})
         elif settings.get("base_load_kw") is None:
-            missing.append({"field": "base_load_kw", "message": "import your meter readings (My usage) or enter your always-on load"})
+            missing.append({"field": "base_load_kw", "message": "import your meter readings (Meter data) or enter your always-on load"})
         if settings.get("ev") is not None and settings.get("charger_power_kw") is None:
             missing.append({"field": "charger_power_kw", "message": "enter your charger's capacity from its nameplate"})
         if settings.get("ev") is None and not any(a.get("flexible") for a in settings.get("appliances") or []):
@@ -484,7 +484,8 @@ class LabService:
     def _profile(sim: dict) -> dict:
         st = sim["steps"]
         m = sim["metrics"]
-        return {"steps": [{"t": s["t"], "base": round(s["base"], 3), "appliances": round(s["appliances"], 3), "ev": round(s["ev"], 3), "kw": round(s["kw"], 3), "price": s["price"]} for s in st],
+        return {"steps": [{"t": s["t"], "base": round(s["base"], 3), "appliances": round(s["appliances"], 3), "ev": round(s["ev"], 3), "kw": round(s["kw"], 3), "price": s["price"],
+                           "by_appliance": {k: round(v, 3) for k, v in (s.get("by_appliance") or {}).items()}} for s in st],
                 "metrics": {k: (round(v, 4) if isinstance(v, float) else v) for k, v in m.items() if k != "cost_by_period"},
                 "cost_by_period": {k: {a: round(b, 4) for a, b in v.items()} for k, v in m["cost_by_period"].items()}}  # fmt: skip
 

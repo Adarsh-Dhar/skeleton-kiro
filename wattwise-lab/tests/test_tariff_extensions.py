@@ -77,8 +77,8 @@ def test_weekday_weekend_and_seasonal_periods():
         {"label": "summer we", "start": 0, "end": 24, "price": 0.10, "days": "weekend", "months": [4, 5, 6, 7, 8, 9]}]}
     assert validate_tariff(t) == []
     assert summarise([(16.0, 4.0)], t)["energy_charge"] == pytest.approx(0.1)  # simulation_day = July weekend
-    gap = {**t, "periods": t["periods"][:3]}
-    assert any("weekend" in i and "gaps" in i for i in validate_tariff(gap))
+    gap = {**t, "periods": t["periods"][:3]}  # no weekend rate for summer: those hours are simply unpriced
+    assert validate_tariff(gap) == []
     sat, mon = datetime(2026, 1, 3, 12), datetime(2026, 7, 6, 12)
     b = bill(t, [(sat, 1.0, 4.0), (mon, 1.0, 4.0)])
     assert b["energy_charge"] == pytest.approx(0.20 + 0.25) and b["days"] == 2

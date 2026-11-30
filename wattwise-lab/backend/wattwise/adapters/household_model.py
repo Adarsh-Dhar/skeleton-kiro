@@ -132,22 +132,17 @@ def _in_period(p: dict, hod: float) -> bool:
 
 
 def _coverage_issues(periods: list[dict], prefix: str = "") -> list[str]:
-    issues: list[str] = []
-    gaps, overlaps = [], []
-    for k in range(96):
-        hod = k * STEP_H
-        n = sum(_in_period(p, hod) for p in periods)
-        (gaps if n == 0 else overlaps if n > 1 else []).append(clock(hod))
-    if gaps:
-        issues.append(f"{prefix}periods leave gaps (no price) at {', '.join(gaps[:4])}{'...' if len(gaps) > 4 else ''}")
+    """Overlapping periods price the same hour twice: an error. Gaps are allowed — hours no period covers are simply unpriced."""
+    overlaps = [clock(k * STEP_H) for k in range(96) if sum(_in_period(p, k * STEP_H) for p in periods) > 1]
     if overlaps:
-        issues.append(f"{prefix}periods overlap at {', '.join(overlaps[:4])}{'...' if len(overlaps) > 4 else ''}")
-    return issues
+        return [f"{prefix}periods overlap at {', '.join(overlaps[:4])}{'...' if len(overlaps) > 4 else ''}"]
+    return []
 
 
 def validate_tariff(t: dict[str, Any]) -> list[str]:
-    """Return a list of problems (empty = valid): periods must tile the 24 h day exactly (for every month/day type they
-    apply to), with non-negative prices. Optional extensions are checked by ``tariff_model.validate_extensions``."""
+    """Return a list of problems (empty = valid): period hours must be in [0, 24] with non-negative prices, and periods may
+    not overlap (gaps are allowed: uncovered hours are unpriced). Optional extensions are checked by
+    ``tariff_model.validate_extensions``."""
     issues: list[str] = []
     periods = t.get("periods") or []
     if not str(t.get("name", "")).strip():
@@ -184,22 +179,29 @@ def _month_day(tariff: dict[str, Any], abs_hour: float, ctx: TM.WindowContext | 
     return ctx.for_hour(abs_hour) if ctx is not None else TM.simulation_context(tariff)
 
 
-def price_at(tariff: dict[str, Any], abs_hour: float, ctx: TM.WindowContext | None = None) -> float:
+def price_at(tariff: dict[str, Any], abs_hour: float, ctx: TM.WindowContext | None = None) -> float | None:
+    """Price per kWh at ``abs_hour``; ``None`` when no period covers that hour (unpriced hours cost nothing)."""
     hod = abs_hour % 24
     if TM.date_dependent(tariff):
-        return float(TM.period_for(tariff, hod, *_month_day(tariff, abs_hour, ctx))["price"])
+        try:
+            return float(TM.period_for(tariff, hod, *_month_day(tariff, abs_hour, ctx))["price"])
+        except ValueError:
+            return None
     for p in tariff["periods"]:
         if _in_period(p, hod):
             return float(p["price"])
-    raise ValueError(f"tariff has no period for hour {hod}")
+    return None
 
 
 def period_label(tariff: dict[str, Any], abs_hour: float, ctx: TM.WindowContext | None = None) -> str:
     hod = abs_hour % 24
     if TM.date_dependent(tariff):
-        p = TM.period_for(tariff, hod, *_month_day(tariff, abs_hour, ctx))
+        try:
+            p = TM.period_for(tariff, hod, *_month_day(tariff, abs_hour, ctx))
+        except ValueError:
+            return "unpriced"
         return p.get("label") or f"{p['start']}-{p['end']}"
-    return next((p.get("label") or f"{p['start']}-{p['end']}" for p in tariff["periods"] if _in_period(p, hod)), "?")
+    return next((p.get("label") or f"{p['start']}-{p['end']}" for p in tariff["periods"] if _in_period(p, hod)), "unpriced")
 
 
 def departure_abs(hour_of_day: float) -> float:
@@ -299,7 +301,8 @@ def summarise(readings: list[tuple[float, float]], tariff: dict[str, Any], *, st
     energy_cost = 0.0
     for t, kw in readings:
         e = kw * step_h
-        c = e * price_at(tariff, t, ctx)
+        price = price_at(tariff, t, ctx)
+        c = e * price if price is not None else 0.0  # unpriced hours cost nothing
         energy_cost += c
         d = by_period.setdefault(period_label(tariff, t, ctx), {"kwh": 0.0, "cost": 0.0})
         d["kwh"] += e
