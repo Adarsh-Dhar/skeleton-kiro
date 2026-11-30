@@ -93,7 +93,7 @@ async def test_7_7_not_installed_names_path_and_starts_nothing(tmp_path: Path, r
     adapter = _adapter(tmp_path, runner, status=_status(False, reason, None, "/opt/sd/speed-dreams-2"))
     with pytest.raises(AdapterError) as exc:
         await adapter.execute_run(_ctx())
-    assert str(exc.value) == "Speed Dreams is not installed: /opt/sd/speed-dreams-2"
+    assert str(exc.value) == "engine is not installed: /opt/sd/speed-dreams-2"
     _no_run_started(tmp_path, runner)
 
 
@@ -103,7 +103,7 @@ async def test_7_8_unsupported_version_states_found_and_supported(tmp_path: Path
     with pytest.raises(AdapterError) as exc:
         await adapter.execute_run(_ctx())
     assert str(exc.value) == (
-        f"Speed Dreams version 1.0 is not supported; supported versions: {', '.join(SUPPORTED_VERSIONS)}"
+        f"engine version 1.0 is not supported; supported versions: {', '.join(SUPPORTED_VERSIONS)}"
     )
     _no_run_started(tmp_path, runner)
 
@@ -112,14 +112,14 @@ async def test_7_9_nonzero_exit_is_retryable_and_shows_last_20_lines(tmp_path: P
     with pytest.raises(AdapterError) as exc:
         await _adapter(tmp_path, _LogRunner(25, exit_code=3)).execute_run(_ctx())
     expected_tail = "\n".join(f"line {i}" for i in range(6, 26))
-    assert str(exc.value) == f"Speed Dreams exited with status 3; last output:\n{expected_tail}"
+    assert str(exc.value) == f"engine exited with status 3; last output:\n{expected_tail}"
     assert exc.value.retryable is True
 
 
 async def test_7_9_fewer_than_20_lines_shows_all(tmp_path: Path) -> None:
     with pytest.raises(AdapterError) as exc:
         await _adapter(tmp_path, _LogRunner(4, exit_code=1)).execute_run(_ctx())
-    assert str(exc.value) == "Speed Dreams exited with status 1; last output:\nline 1\nline 2\nline 3\nline 4"
+    assert str(exc.value) == "engine exited with status 1; last output:\nline 1\nline 2\nline 3\nline 4"
 
 
 async def test_7_10_missing_result_names_expected_path_and_is_not_retryable(tmp_path: Path) -> None:
@@ -127,7 +127,7 @@ async def test_7_10_missing_result_names_expected_path_and_is_not_retryable(tmp_
     with pytest.raises(AdapterError) as exc:
         await adapter.execute_run(_ctx("r10"))
     run_dir = adapter.run_directory("exp", "r10")
-    assert str(exc.value) == f"Speed Dreams result file not found, expected {expected_result_path(run_dir)}"
+    assert str(exc.value) == f"result file not found, expected {expected_result_path(run_dir)}"
     assert getattr(exc.value, "retryable", False) is False
 
 
@@ -138,7 +138,7 @@ async def test_7_11_unparseable_result_names_file_and_first_error(tmp_path: Path
     run_dir = adapter.run_directory("exp", "r11")
     (path,) = (run_dir / "localdir" / "results").glob("*/results-*.xml")
     msg = str(exc.value)
-    assert msg.startswith(f"Speed Dreams result file {path} cannot be parsed: ")
+    assert msg.startswith(f"result file {path} cannot be parsed: ")
     assert "mismatched tag" in msg
     assert getattr(exc.value, "retryable", False) is False
 
@@ -159,7 +159,7 @@ async def test_one_lap_time_per_lap_with_unit_and_lap_number(tmp_path: Path) -> 
     resp = await _adapter(tmp_path).execute_run(_ctx())
     laps = [m for m in resp.measurements if m.metric == "lap_time"]
     assert [m.metadata["lap"] for m in laps] == [1, 2, 3]
-    assert all(m.value > 0 and m.unit == "s" and m.source == "speed-dreams 2.4.2" for m in laps)
+    assert all(m.value > 0 and m.unit == "s" and m.source == "simulation 2.4.2" for m in laps)
     assert all(m.metadata["synthetic"] is False for m in resp.measurements)
 
 

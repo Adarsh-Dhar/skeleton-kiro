@@ -163,7 +163,9 @@ EXP = "/api/experiments/e1"
 RUN = f"{EXP}/runs/r1"
 REQUESTS = {  # (method, route template) -> (concrete url, json body)
     ("GET", "/api/experiments"): ("/api/experiments", None),
-    ("POST", "/api/experiments"): ("/api/experiments", {"name": "stub experiment"}),
+    ("POST", "/api/experiments"): ("/api/experiments", {"name": "stub experiment", "mode": "speed_dreams",
+                                                      "car": "c", "track": "t", "ai_driver": "a",
+                                                      "session_type": "practice", "laps": 3}),
     ("GET", "/api/experiments/{exp_id}"): (EXP, None),
     ("GET", "/api/experiments/{exp_id}/runs"): (f"{EXP}/runs", None),
     ("GET", "/api/experiments/{exp_id}/runs/{run_id}/diagnostics"): (f"{RUN}/diagnostics", None),
@@ -242,12 +244,12 @@ def test_meta_has_the_setup_keys_and_no_removed_ones(client):
     meta = client.get("/api/meta").json()
     # keys with their types
     expected = {"notice": str, "notices": dict, "modes": list, "version": str, "trialforge_version": str,
-                "factors": dict, "default_factors": dict, "methods": list, "optimisers": list,
+                "factor_labels": dict, "methods": list, "optimisers": list,
                 "session_options": dict, "simulator_status": dict}
     for key, typ in expected.items():
         assert key in meta, key
         assert isinstance(meta[key], typ), (key, type(meta[key]))
-    assert set(meta) == set(expected) and [m["id"] for m in meta["modes"]] == ["speed_dreams", "synthetic"]
+    assert set(meta) == set(expected) and [m["id"] for m in meta["modes"]] == ["speed_dreams"]
 
 
 def test_health_has_sdk_fields_and_keeps_existing_fields_and_types(client):

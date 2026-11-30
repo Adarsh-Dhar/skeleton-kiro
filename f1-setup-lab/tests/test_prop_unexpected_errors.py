@@ -16,7 +16,8 @@ FIXED_BODY = {"detail": [{"field": "server", "message": "internal error"}]}
 # (method, path, json body) for every restored route that calls the Lab_Service.
 ROUTES = [
     ("GET", "/api/experiments", None),
-    ("POST", "/api/experiments", {"name": "x"}),
+    ("POST", "/api/experiments", {"name": "x", "mode": "speed_dreams", "car": "c", "track": "t",
+                                 "ai_driver": "a", "session_type": "practice", "laps": 3}),
     ("GET", "/api/experiments/e1", None),
     ("GET", "/api/experiments/e1/runs", None),
     ("POST", "/api/experiments/e1/execute", None),

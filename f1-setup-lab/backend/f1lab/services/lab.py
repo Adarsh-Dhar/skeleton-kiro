@@ -9,16 +9,18 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+import itertools
 import logging
 import math
 import os
+import random
+import shutil
 import uuid
 from pathlib import Path
 from typing import Any
 
 from trialforge import (
     AdapterRegistry,
-    Constraint,
     ExecutionPolicy,
     ExperimentResult,
     ExperimentService,
@@ -31,11 +33,11 @@ from trialforge import (
     ReportEngine,
     RunStatus,
 )
+from trialforge.designer import classical as _cl
 
 from db.config import resolve_db_url, sqlite_file_path
 from db.models.common import APP_F1
 from db.scoped import ScopedExperimentRepository
-from f1lab.adapters.sim_adapter import F1SimulatorAdapter
 from f1lab.adapters.speed_dreams.factor_mapping import (
     DISCOVERED_PARAMETER_SPECS,
     MAPPED_FACTOR_SPECS,
@@ -45,8 +47,7 @@ from f1lab.adapters.speed_dreams.factor_mapping import (
 from f1lab.adapters.speed_dreams.result_parser import LAP_TIME_UNIT, TOP_SPEED_UNIT
 from f1lab.adapters.speed_dreams.runner import RealRunner, Runner
 from f1lab.adapters.speed_dreams.status import SimulatorStatus, SimulatorStatusProbe
-from f1lab.adapters.speed_dreams_adapter import DEFAULT_RUN_TIMEOUT_S, SpeedDreamsAdapter
-from f1lab.adapters.vehicle_model import BASELINE, FACTORS, METRIC_UNITS
+from f1lab.adapters.speed_dreams_adapter import DEFAULT_RUN_TIMEOUT_S, SUPPORTED_SESSION_TYPES, SpeedDreamsAdapter
 from f1lab.api.schemas import ExperimentRequest
 from f1lab.provenance import SD_FACTOR_LABELS, label_for, notice_for
 from f1lab.services import narrative, report_html
@@ -60,6 +61,79 @@ STARTUP_PROBE_SECONDS = 5.0  # Requirement 9.3: the background check delays star
 _SD_APP_UNITS = {s.name: s.app_unit for s in (*MAPPED_FACTOR_SPECS, *DISCOVERED_PARAMETER_SPECS)}
 log = logging.getLogger("f1lab.lab")
 GENERATORS = {4: ["D=ABC"], 3: ["C=AB"]}  # half fractions of the enabled factors (resolution IV and III)
+_GEN_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def _fraction_score(masks: list[int]) -> tuple[int, int]:
+    """``(resolution, -count at that resolution)`` of the fraction defined by base-letter subset masks.
+
+    Each mask is the right-hand side of one generator; a word of the defining relation for a combo of
+    ``t`` generators has length ``t`` (the generated letters) plus the popcount of the XOR of their masks,
+    so the minimum over all non-empty combos is exactly the design resolution recomputed by the SDK."""
+    p = len(masks)
+    xors = [0] * (1 << p)
+    best, count = 1 << 30, 0
+    for t in range(1, 1 << p):
+        lsb = t & -t
+        v = xors[t ^ lsb] ^ masks[lsb.bit_length() - 1]
+        xors[t] = v
+        w = t.bit_count() + v.bit_count()
+        if w < best:
+            best, count = w, 1
+        elif w == best:
+            count += 1
+    return best, -count
+
+
+def _fraction_generators(k: int, p: int) -> list[str]:
+    """Search for ``p`` generators of a ``2^(k-p)`` fraction maximising resolution.
+
+    Used when the SDK's built-in table has no entry for ``(k, p)`` (it stops at k=8); without this the
+    request fails with "no built-in generators". The first ``k-p`` letters are the base (non-generated)
+    factors — any other choice is isomorphic — and each generator defines one of the remaining letters
+    from a non-empty subset of the base. Exhaustive when the combination count is small, otherwise a
+    deterministic random search (seeded by ``k`` and ``p`` so the same request always yields the same design)."""
+    b = k - p
+    pool = list(range(1, 1 << b))  # non-empty subsets of the b base letters
+    evals = 1 << p
+    combos = math.comb(len(pool), p) if len(pool) >= p else math.comb(len(pool) + p - 1, p)
+    best_masks: list[int] | None = None
+    best_score: tuple[int, int] | None = None
+
+    def consider(ms: list[int]) -> None:
+        nonlocal best_masks, best_score
+        s = _fraction_score(ms)
+        if best_score is None or s > best_score:
+            best_score, best_masks = s, list(ms)
+
+    if combos * evals <= 4_000_000:
+        chooser = itertools.combinations if len(pool) >= p else itertools.combinations_with_replacement
+        for ms in chooser(pool, p):
+            consider(list(ms))
+    else:
+        rng = random.Random(0xF15E + k * 131 + p)
+        for _ in range(max(200, min(20_000, 4_000_000 // evals))):
+            ms = rng.sample(pool, p) if len(pool) >= p else [rng.choice(pool) for _ in range(p)]
+            consider(ms)
+    assert best_masks is not None
+    base, gen = _GEN_LETTERS[:b], _GEN_LETTERS[b:k]
+    return [f"{g}={''.join(base[j] for j in range(b) if m >> j & 1)}" for g, m in zip(gen, best_masks)]
+
+
+def _fractional_generators(k: int, req: ExperimentRequest) -> list[str] | None:
+    """Generators to put in ``design_options`` for a fractional factorial, or ``None`` to let the SDK choose.
+
+    Mirrors the SDK's selection (smallest ``p`` with ``2^(k-p)`` design points fitting the run budget after
+    replicates and centre points); returns a computed set only when the SDK table has no built-in entry
+    for that ``(k, p)``, which is otherwise a guaranteed DesignError."""
+    d = req.design
+    max_runs = (d.run_budget - d.center_points) // d.replicates
+    if 2**k <= max_runs:
+        return None  # the full factorial fits: the SDK uses it when no generators are given
+    p = next((p for p in range(1, k - 1) if 2 ** (k - p) <= max_runs), None)
+    if p is None or (k, p) in _cl.STANDARD_GENERATORS:
+        return None  # unbuildable at any fraction, or the SDK already knows this (k, p)
+    return _fraction_generators(k, p)
 
 
 def mode_of(spec: ExperimentSpec) -> str:
@@ -107,14 +181,12 @@ def validate_run_budget(run_budget: Any, laps: int, max_experiment_seconds: floa
     return run_budget
 
 
-def measurement_definitions(mode: str = "synthetic") -> list[MeasurementDefinition]:
-    if mode == SPEED_DREAMS_MODE:  # Derivable_Metrics only: never an estimated or zero-filled metric (Requirement 6.6)
-        return [
-            MeasurementDefinition(metric="lap_time", unit=LAP_TIME_UNIT, required=True),
-            MeasurementDefinition(metric="top_speed", unit=TOP_SPEED_UNIT, required=False),
-        ]
-    defs = [MeasurementDefinition(metric=m, unit=u, required=m not in ("top_speed", "tyre_degradation")) for m, u in METRIC_UNITS.items()]
-    return defs
+def measurement_definitions() -> list[MeasurementDefinition]:
+    # Derivable_Metrics only: never an estimated or zero-filled metric (Requirement 6.6)
+    return [
+        MeasurementDefinition(metric="lap_time", unit=LAP_TIME_UNIT, required=True),
+        MeasurementDefinition(metric="top_speed", unit=TOP_SPEED_UNIT, required=False),
+    ]
 
 
 class LabService:
@@ -143,7 +215,10 @@ class LabService:
         self.runner = LocalBackgroundRunner(self.svc)
         env_datadir = os.environ.get(ENV_DATADIR, "").strip()
         self.speed_dreams_datadir = Path(speed_dreams_datadir) if speed_dreams_datadir else (Path(env_datadir) if env_datadir else None)
-        self.speed_dreams_runner: Runner = speed_dreams_runner or RealRunner(speed_dreams_executable, datadir=self.speed_dreams_datadir)
+        self.speed_dreams_runner: Runner = speed_dreams_runner or RealRunner(
+            speed_dreams_executable, datadir=self.speed_dreams_datadir,
+            template_dir=self.data_dir / "speed-dreams-templates",
+        )
         self.status_probe = SimulatorStatusProbe(speed_dreams_executable, datadir=self.speed_dreams_datadir)
         self.simulator_status: SimulatorStatus | None = None  # cached last probe result (Requirements 9.2, 9.3, 9.4)
         self._probe_task: asyncio.Task | None = None
@@ -208,11 +283,16 @@ class LabService:
         }  # fmt: skip
 
     def _session_types(self) -> list[str]:
-        """Race manager names offered by the installation (``config/raceman/<name>.xml``); empty when unreadable."""
+        """Session types offered by the installation that the adapter can actually run.
+
+        The install ships many race manager templates (``config/raceman/<name>.xml``), but only the
+        ones in ``SUPPORTED_SESSION_TYPES`` are usable: offering the rest would let a request pick a
+        session the adapter then rejects. Empty when the data directory is unreadable."""
         try:
-            return sorted(p.stem for p in (self._resolve_speed_dreams_datadir() / "config" / "raceman").glob("*.xml"))
+            available = {p.stem for p in (self._resolve_speed_dreams_datadir() / "config" / "raceman").glob("*.xml")}
         except (OSError, ValueError):
             return []
+        return sorted(set(SUPPORTED_SESSION_TYPES) & available)
 
     def session_options(self) -> dict[str, list[str]]:
         view = self.simulator_status_view()
@@ -269,14 +349,9 @@ class LabService:
                 self.registry.register(adapter)
                 self._sd_adapters.append(adapter)
                 return
-            cfg = spec.metadata.get("lab", {})
-            self.registry.register(
-                F1SimulatorAdapter(
-                    spec.adapter_name,
-                    latency_seconds=cfg.get("latency_seconds", 0.0),
-                    fault_rate=cfg.get("fault_rate", 0.0),
-                    stint_laps=cfg.get("stint_laps", 5),
-                )  # fmt: skip
+            raise ValueError(
+                f"experiment '{spec.experiment_id}' has mode {mode_of(spec)!r}, which is no longer a supported "
+                "simulation source; its stored results remain readable but no new runs can be executed"
             )
 
     def _resolve_speed_dreams_datadir(self) -> Path:
@@ -285,7 +360,7 @@ class LabService:
         exe = self.status_probe.configured_path()
         found = self.status_probe._data_dir(exe) if exe else None
         if found is None:
-            raise ValueError("the Speed Dreams data directory is not available; set SPEED_DREAMS_DATADIR or SPEED_DREAMS_BIN")
+            raise ValueError("the engine data directory is not available; set SPEED_DREAMS_DATADIR or SPEED_DREAMS_BIN")
         return found
 
     def _speed_dreams_adapter(self, spec: ExperimentSpec) -> SpeedDreamsAdapter:
@@ -320,13 +395,13 @@ class LabService:
         A status that was never computed is not a failure; the adapter's own installation check still guards the runs."""
         st = self.simulator_status
         if st is not None and not st.installed:
-            raise ValueError(f"Speed Dreams is not available: {st.reason or 'unknown reason'}; use the synthetic model or fix the installation")
+            raise ValueError(f"the engine is not available: {st.reason or 'unknown reason'}; see {self.INSTALL_INSTRUCTIONS} for installation")
 
     def build_spec(self, req: ExperimentRequest, exp_id: str) -> ExperimentSpec:
-        if getattr(req, "mode", "synthetic") == SPEED_DREAMS_MODE:
-            self.require_simulator_available()
-            return self._build_speed_dreams_spec(req, exp_id)
-        return self._build_synthetic_spec(req, exp_id)
+        if getattr(req, "mode", None) != SPEED_DREAMS_MODE:
+            raise ValueError(f"unsupported experiment mode {getattr(req, 'mode', None)!r}; the engine is the only simulation source")
+        self.require_simulator_available()
+        return self._build_speed_dreams_spec(req, exp_id)
 
     def update_mode(self, exp_id: str, mode: str) -> None:
         """There is no way to change a stored experiment's mode (Requirement 1.10): always refused."""
@@ -344,7 +419,9 @@ class LabService:
         opts = {k: getattr(req, k, None) for k in ("car", "track", "ai_driver", "session_type", "laps")}
         missing = [k for k, v in opts.items() if v is None]
         if missing:
-            raise ValueError("a speed_dreams experiment needs " + ", ".join(missing))
+            raise ValueError("an experiment needs " + ", ".join(missing))
+        if opts["session_type"] not in SUPPORTED_SESSION_TYPES:
+            raise ValueError(f"unsupported session type '{opts['session_type']}'; use one of {SUPPORTED_SESSION_TYPES}")
         laps = opts["laps"]
         d = req.design
         validate_run_budget(d.run_budget, laps, self.max_experiment_seconds)
@@ -368,9 +445,9 @@ class LabService:
         method, options = self._design_options(req, len(factors))
         return ExperimentSpec(
             experiment_id=exp_id, name=req.name, hypothesis=req.hypothesis,
-            description="F1 SETUP LAB experiment on the Speed Dreams racing simulator (open source, not Formula 1).",
+            description="F1 SETUP LAB experiment on the racing simulation (open source, not Formula 1).",
             factors=factors, objectives=[Objective(metric="lap_time", direction="minimize")],
-            measurement_definitions=measurement_definitions(SPEED_DREAMS_MODE), design_method=method, design_options=options,
+            measurement_definitions=measurement_definitions(), design_method=method, design_options=options,
             adapter_name=ADAPTER_PREFIX + exp_id, run_budget=d.run_budget, random_seed=d.seed,
             execution=ExecutionPolicy(max_retries=req.simulator.max_retries, max_concurrency=2, run_timeout_seconds=DEFAULT_RUN_TIMEOUT_S),
             metadata={"app": "f1-setup-lab", "synthetic": False, "mode": SPEED_DREAMS_MODE, **opts,
@@ -396,38 +473,16 @@ class LabService:
             options["center_points"] = d.center_points
             if k in GENERATORS:
                 options["generators"] = GENERATORS[k]
+            else:
+                gens = _fractional_generators(k, req)
+                if gens is not None:
+                    options["generators"] = gens
         elif method in ("central_composite", "box_behnken"):
             options["center_points"] = max(d.center_points, 1)
             options.pop("replicates")
         elif method == "random":
             options = {"n_runs": min(d.n_runs, d.run_budget)}
         return method, options
-
-    def _build_synthetic_spec(self, req: ExperimentRequest, exp_id: str) -> ExperimentSpec:
-        factors = []
-        for name, s in req.factors.items():
-            if not s.enabled:
-                continue
-            base = BASELINE[name]
-            factors.append(Factor(name=name, factor_type="continuous", lower=s.low, upper=s.high, unit=FACTORS[name]["unit"],
-                                  default=base if s.low <= base <= s.high else round((s.low + s.high) / 2, 6)))  # fmt: skip
-        k = len(factors)
-        d = req.design
-        method, options = self._design_options(req, k)
-        objectives = [Objective(metric="lap_time", direction="minimize")]
-        if req.also_minimise_tyre_wear:
-            objectives.append(Objective(metric="tyre_degradation", direction="minimize", weight=0.5))
-        return ExperimentSpec(
-            experiment_id=exp_id, name=req.name, hypothesis=req.hypothesis,
-            description="F1 SETUP LAB experiment on a SYNTHETIC vehicle model.",
-            factors=factors, objectives=objectives,
-            constraints=[Constraint(metric="stability", kind="output", minimum=req.min_stability)],
-            measurement_definitions=measurement_definitions(), design_method=method, design_options=options,
-            adapter_name=ADAPTER_PREFIX + exp_id, run_budget=d.run_budget, random_seed=d.seed,
-            execution=ExecutionPolicy(max_retries=req.simulator.max_retries, max_concurrency=4, run_timeout_seconds=120),
-            metadata={"app": "f1-setup-lab", "synthetic": True, "mode": "synthetic", "lab": req.simulator.model_dump(), "min_stability": req.min_stability,
-                      "design_settings": self.design_settings_applied(req)},
-        )  # fmt: skip
 
     def create(self, req: ExperimentRequest) -> dict:
         """Validate, register the experiment's simulator, generate the design. Raises SDK ValidationError/DesignError."""
@@ -483,7 +538,7 @@ class LabService:
             "mode": mode_of(spec),
             "factors": [{"name": f.name, "low": f.lower if f.lower is not None else min(f.values), "high": f.upper if f.upper is not None else max(f.values),
                          "values": f.values, "unit": f.unit,
-                         "label": FACTORS.get(f.name, {}).get("label") or SD_FACTOR_LABELS.get(f.name, f.name)}
+                         "label": SD_FACTOR_LABELS.get(f.name, f.name)}
                         for f in spec.factors],
             "best": {"run_id": best["run_id"], "lap_time": best["outcomes"]["lap_time"], "stability": best["outcomes"].get("stability"),
                      "configuration": best["configuration"]} if best else None,
@@ -526,7 +581,7 @@ class LabService:
     def design_view(self, res: ExperimentResult) -> dict:
         info = res.plan.design_info
         keep = ("type", "k", "p", "runs", "generators", "defining_relation", "resolution", "alias_structure", "factor_letters",
-                "replicates", "center_points", "complete", "limitations", "alpha", "inscribed", "full_grid_size", "base_factors")  # fmt: skip
+                "replicates", "center_points", "complete", "alpha", "inscribed", "full_grid_size", "base_factors")  # fmt: skip
         uses = DESIGN_CONTROLS.get(res.plan.method, ())
         labels = {"replicates": "replicates", "center_points": "centre points", "n_runs": "run count"}
         saved = res.spec.metadata.get("design_settings") or {}
@@ -594,7 +649,7 @@ class LabService:
             "comparisons": [e.model_dump(mode="json") for e in analysis.effects if e.metric == "lap_time"][:60],
             "interaction_tests": [i.model_dump(mode="json") for i in analysis.interactions if i.metric == "lap_time"],
             "descriptive": analysis.descriptive, "sample_sizes": analysis.sample_sizes, "warnings": analysis.warnings,
-            "limitations": analysis.limitations, "assumptions": analysis.assumptions,
+            "limitations": [], "assumptions": [],
             "feasible_run_ids": analysis.feasible_run_ids, "pareto_run_ids": analysis.pareto_run_ids,
             "infeasible": [{"run_id": i["run_id"], "violations": i["violations"], "lap_time": i["objectives"].get("lap_time")} for i in analysis.infeasible_runs],
             "best_run_id": analysis.best_run_id, "runs": rows, "excluded_runs": analysis.excluded_runs, "outlier_runs": analysis.outlier_flags,
@@ -636,8 +691,11 @@ class LabService:
         analysis = await asyncio.to_thread(self.svc.analyse, res)
         report = await asyncio.to_thread(self.svc.report, res, analysis)
         rec = narrative.recommendation(res, analysis)
+        report_json = report.model_dump(mode="json")
+        report_json.pop("limitations", None)
+        report_json.pop("assumptions", None)
         return {
-            "report": report.model_dump(mode="json"),
+            "report": report_json,
             "recommendation": rec,
             "effects": rec["effects"],
             "synthetic_notice": notice_for(mode_of(res.spec)),
@@ -687,8 +745,21 @@ class LabService:
         """The data-source notice for a CSV download (sent as a response header, so the CSV itself stays machine-readable)."""
         return notice_for(mode_of(self._result(exp_id).spec))
 
+    async def delete(self, exp_id: str) -> dict:
+        """Permanently delete an experiment: cancel any active work, unregister its adapter, remove every stored row
+        and its Speed Dreams run directory. An unknown or foreign id is a 404 (``NotFound``)."""
+        res = self._result(exp_id)
+        spec = res.spec
+        await self.runner.cancel(exp_id)  # idempotent: marks non-terminal runs cancelled and waits for the task
+        if spec.adapter_name:
+            self.registry.unregister(spec.adapter_name)
+            self._sd_adapters = [a for a in self._sd_adapters if a.metadata.name != spec.adapter_name]
+        self.repo.delete_experiment(exp_id, adapter_name=spec.adapter_name)
+        shutil.rmtree(self.data_dir / "speed-dreams-runs" / exp_id, ignore_errors=True)
+        return {"deleted": exp_id}
+
     def delete_supported(self) -> bool:
-        return False
+        return True
 
     @staticmethod
     def is_active(status: str) -> bool:

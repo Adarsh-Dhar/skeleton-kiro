@@ -42,8 +42,6 @@ async function reloadIfUpdated() {
   } catch (_) { /* offline backend: keep the current code */ }
   return false;
 }
-/* Banner: the notice for the current view. */
-function showNotice(mode) { clearProvenance(); setBanner(mode); }  // no experiment selected: no label, the general notice
 const EXP_TABS = { design: 'viewDesign', runs: 'viewRuns', analysis: 'viewAnalysis', optimise: 'viewOptimise', report: 'viewReport' };
 async function route() {
   if (await reloadIfUpdated()) return;
@@ -52,11 +50,10 @@ async function route() {
   const err = $('#view-error'); err.innerHTML = '';
   try {
     if (!META) META = await api('GET', '/api/meta');
-    if (!parts.length) { location.replace('#/dashboard'); return; }
     const head = parts[0];
-    if (head === 'dashboard') { setNav('dashboard'); showNotice('synthetic'); return await viewDashboard(); }
-    if (head === 'experiments') { setNav('experiments'); showNotice('synthetic'); return await viewExperiments(); }
-    if (head === 'new') { setNav('experiments'); showNotice('synthetic'); return await viewNew(); }
+    // The dashboard is the single landing page; the former experiments route renders it too.
+    if (!head || head === 'dashboard' || head === 'experiments') { setNav('experiments'); clearProvenance(); return await viewDashboard(); }
+    if (head === 'new') { setNav('experiments'); clearProvenance(); return await viewNew(); }
     if (head === 'e' && parts[1]) {
       const fn = { viewDesign, viewRuns, viewAnalysis, viewOptimise, viewReport }[EXP_TABS[parts[2] || 'design']];
       if (fn) {
@@ -64,14 +61,14 @@ async function route() {
         try { return await fn(parts[1]); }  // label and notice come from the loaded experiment
         catch (e) {
           // A stale link (experiment deleted or the database replaced) goes back to the list instead of an error box.
-          if (e instanceof ApiError && e.status === 404) { toast(`Experiment ${parts[1]} not found`); location.replace('#/experiments'); return; }
+          if (e instanceof ApiError && e.status === 404) { toast(`Experiment ${parts[1]} not found`); location.replace('#/'); return; }
           throw e;
         }
       }
     }
     // Any other hash (including former routes and their sub-paths) shows the Dashboard.
-    setNav('dashboard'); showNotice('synthetic'); return await viewDashboard();
-  } catch (e) { if (!$('#header-label').textContent) setBanner('synthetic'); err.innerHTML = errorsBox(e) + '<p><a href="#/dashboard">Back to dashboard</a></p>'; }
+    setNav('experiments'); clearProvenance(); return await viewDashboard();
+  } catch (e) { err.innerHTML = errorsBox(e) + '<p><a href="#/">Back to experiments</a></p>'; }
 }
 window.addEventListener('hashchange', route);
 

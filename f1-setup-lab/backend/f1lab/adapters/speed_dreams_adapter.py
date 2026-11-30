@@ -57,7 +57,7 @@ from f1lab.adapters.speed_dreams.result_parser import (
     parse_result,
 )
 from f1lab.adapters.speed_dreams.runner import RunHandle, Runner
-from f1lab.adapters.speed_dreams.status import REASON_VERSION, SUPPORTED_VERSIONS, SimulatorStatus
+from f1lab.adapters.speed_dreams.status import REASON_VERSION, SUPPORTED_VERSIONS, SimulatorStatus, driver_module_dir
 from f1lab.adapters.speed_dreams.validation import validate_configuration
 
 DEFAULT_RUN_TIMEOUT_S = 120.0  # Discovery 2.9
@@ -93,6 +93,15 @@ def _link(src: Path, dst: Path) -> None:
     dst.symlink_to(src.resolve())
 
 
+def _linkable(name: str) -> bool:
+    """Whether ``name`` can be recreated as a symlink on any filesystem.
+
+    The install directory can accumulate junk entries whose names contain control bytes or undecodable
+    characters (``'\\udcba\\'\\r'`` etc.); filesystems behind Docker Desktop's bind mounts reject them
+    with EPERM. They are never part of a stock Speed Dreams install, so they are skipped."""
+    return name.isprintable()
+
+
 class SpeedDreamsAdapter:
     """Concurrency-safe, idempotent adapter; one instance per experiment (car, track and laps are fixed)."""
 
@@ -114,7 +123,7 @@ class SpeedDreamsAdapter:
         max_concurrency: int | None = None,
     ) -> None:
         if session_type not in SUPPORTED_SESSION_TYPES:
-            raise AdapterError(f"unsupported Speed Dreams session type '{session_type}'; use one of {SUPPORTED_SESSION_TYPES}")
+            raise AdapterError(f"unsupported session type '{session_type}'; use one of {SUPPORTED_SESSION_TYPES}")
         if isinstance(laps, bool) or not isinstance(laps, int) or laps < 1:
             raise AdapterError(f"laps must be a whole number of at least 1, got {laps!r}")
         for label, value in (("car", car), ("track", track), ("AI driver", ai_driver)):
@@ -128,13 +137,13 @@ class SpeedDreamsAdapter:
         self.sim_status = status
         self.version = version or (status.version if status is not None else None) or "unknown"
         self.run_timeout_seconds = run_timeout_seconds
-        self.source = f"speed-dreams {self.version}"
+        self.source = f"simulation {self.version}"
         self.metadata = AdapterMetadata(
             name=name,
             version="1.0",
             domain="motorsport setup",
             synthetic=False,
-            description="Speed Dreams racing simulator (open source, not Formula 1)",
+            description="Racing simulation (open source, not Formula 1)",
             tags=("f1lab", "speed_dreams"),
         )
         self.capabilities = AdapterCapabilities(
@@ -157,13 +166,17 @@ class SpeedDreamsAdapter:
         data = self.mapping.datadir
         missing: list[str] = []
         if self.sim_status is not None and not self.sim_status.installed:
-            missing.append(f"Speed Dreams installation ({self.sim_status.reason or 'not installed'})")
+            missing.append(f"engine installation ({self.sim_status.reason or 'not installed'})")
         if not self.mapping.setup_path(self.car).is_file():
             missing.append(f"car '{self.car}'")
         if self._track_category() is None:
             missing.append(f"track '{self.track}'")
         if not (data / "drivers" / self.ai_driver).is_dir():
             missing.append(f"AI driver '{self.ai_driver}'")
+        else:
+            modules = driver_module_dir(data)
+            if modules is not None and not (modules / self.ai_driver / f"{self.ai_driver}.so").is_file():
+                missing.append(f"AI driver '{self.ai_driver}' (no robot module)")
         if not (data / "config" / "raceman" / f"{self.session_type}.xml").is_file():
             missing.append(f"session template config/raceman/{self.session_type}.xml")
         return missing
@@ -185,16 +198,16 @@ class SpeedDreamsAdapter:
             return
         if st.reason == REASON_VERSION:
             raise SpeedDreamsError(
-                f"Speed Dreams version {st.version or 'unknown'} is not supported; "
+                f"engine version {st.version or 'unknown'} is not supported; "
                 f"supported versions: {', '.join(SUPPORTED_VERSIONS)}"
             )
         if st.reason in ("executable missing", "not executable"):
-            raise SpeedDreamsError(f"Speed Dreams is not installed: {st.executable_path or '(no path configured)'}")
+            raise SpeedDreamsError(f"engine is not installed: {st.executable_path or '(no path configured)'}")
     async def validate(self, config: dict[str, Any]) -> None:
         self._check_installation()
         missing = self.missing_items()
         if missing:
-            raise SpeedDreamsError("Speed Dreams is missing: " + ", ".join(missing))
+            raise SpeedDreamsError("engine is missing: " + ", ".join(missing))
         validate_configuration(self.car, config, self.mapping)
 
     # -- protocol: prepare / execute -------------------------------------------------------
@@ -252,7 +265,7 @@ class SpeedDreamsAdapter:
         run_dir = self.run_directory(ctx.experiment_id, ctx.run_id, ctx.attempt)
         self._refuse_user_directory(run_dir)
         await asyncio.to_thread(self._build_run_directory, run_dir, ctx.configuration)
-        handle = await self.runner.start(run_dir, self.session_type, self.run_timeout_seconds)
+        handle = await self.runner.start(run_dir, self.session_type, self.run_timeout_seconds, car=self.car)
         self._active[ctx.run_id] = handle
         try:
             try:
@@ -264,13 +277,13 @@ class SpeedDreamsAdapter:
             self._active.pop(ctx.run_id, None)
         if outcome.timed_out:
             raise SpeedDreamsError(
-                f"Speed Dreams run timed out after {self.run_timeout_seconds:g} seconds", retryable=True
+                f"run timed out after {self.run_timeout_seconds:g} seconds", retryable=True
             )
         if outcome.cancelled:
-            raise SpeedDreamsError("Speed Dreams run was cancelled", retryable=False)
+            raise SpeedDreamsError("run was cancelled", retryable=False)
         if outcome.exit_code != 0:
             raise SpeedDreamsError(
-                f"Speed Dreams exited with status {outcome.exit_code}; last output:\n"
+                f"engine exited with status {outcome.exit_code}; last output:\n"
                 f"{_tail(outcome.stdout_path, outcome.stderr_path)}",
                 retryable=True,
             )
@@ -295,7 +308,7 @@ class SpeedDreamsAdapter:
         user_dir = (Path.home() / ".speed-dreams-2").resolve()
         resolved = run_dir.resolve()
         if resolved == user_dir or user_dir in resolved.parents:
-            raise SpeedDreamsError(f"Run_Directory {run_dir} is inside the user's Speed Dreams directory {user_dir}")
+            raise SpeedDreamsError(f"Run_Directory {run_dir} is inside the user's data directory {user_dir}")
 
     # -- Run_Directory ---------------------------------------------------------------------
     def _build_run_directory(self, run_dir: Path, config: dict[str, Any]) -> None:
@@ -310,22 +323,22 @@ class SpeedDreamsAdapter:
         data = self.mapping.datadir
         private.mkdir()
         for entry in data.iterdir():
-            if entry.name != "cars":
+            if entry.name != "cars" and _linkable(entry.name):
                 _link(entry, private / entry.name)
         cars = private / "cars"
         cars.mkdir()
         for entry in (data / "cars").iterdir():
-            if entry.name != "models":
+            if entry.name != "models" and _linkable(entry.name):
                 _link(entry, cars / entry.name)
         models = cars / "models"
         models.mkdir()
         for entry in (data / "cars" / "models").iterdir():
-            if entry.name != self.car:
+            if entry.name != self.car and _linkable(entry.name):
                 _link(entry, models / entry.name)
         car_dir = models / self.car
         car_dir.mkdir()
         for entry in (data / "cars" / "models" / self.car).iterdir():
-            if entry.name != f"{self.car}.xml":
+            if entry.name != f"{self.car}.xml" and _linkable(entry.name):
                 _link(entry, car_dir / entry.name)
         self.mapping.write_setup_file(self.car, dict(config), car_dir / f"{self.car}.xml")
 
@@ -377,7 +390,7 @@ class SpeedDreamsAdapter:
         for lap in parsed.laps:
             elapsed += lap.time_s
             if lap.damages is None:  # events cannot be recorded honestly without it (Requirement 6.7)
-                raise SpeedDreamsError(f"Speed Dreams result is missing metric damages for lap {lap.lap}")
+                raise SpeedDreamsError(f"result is missing metric damages for lap {lap.lap}")
             if want("lap_time"):
                 out.append(
                     Measurement(
@@ -391,7 +404,7 @@ class SpeedDreamsAdapter:
                 )  # fmt: skip
         if want("top_speed"):
             if parsed.top_speed is None:
-                raise SpeedDreamsError("Speed Dreams result is missing metric top_speed")
+                raise SpeedDreamsError("result is missing metric top_speed")
             raw = max(lap.top_speed for lap in parsed.laps if lap.top_speed is not None)
             out.append(
                 Measurement(

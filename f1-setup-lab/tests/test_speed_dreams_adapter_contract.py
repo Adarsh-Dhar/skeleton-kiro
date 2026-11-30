@@ -131,7 +131,7 @@ def test_satisfies_protocol_and_declares_metadata_and_capabilities(adapter):
     md, caps = a.metadata, a.capabilities
     assert md.name == "speed-dreams-sim" and md.version and md.domain == "motorsport setup"
     assert md.synthetic is False and "synthetic" not in md.tags
-    assert md.description == "Speed Dreams racing simulator (open source, not Formula 1)"
+    assert md.description == "Racing simulation (open source, not Formula 1)"
     assert caps.immediate_execution and caps.concurrent and caps.max_concurrency >= 1
     assert caps.idempotent and caps.retryable and caps.cancellation
     for hook in ("execute_run", "status", "shutdown"):
@@ -200,7 +200,7 @@ async def test_execute_run_returns_standard_measurements_with_units_and_source(a
     for metric, ms in by_metric.items():
         for m in ms:
             assert m.unit == SOURCE_UNITS[metric] and m.run_id == "run-1" and isinstance(m.value, float)
-            assert m.source == "speed-dreams 2.4.2"
+            assert m.source == "simulation 2.4.2"
             assert m.metadata["synthetic"] is False  # real simulator output is never labelled synthetic
     assert all(m.value > 0 for m in by_metric["lap_time"])
     top = by_metric["top_speed"][0]
@@ -419,7 +419,7 @@ async def test_full_experiment_through_the_service_with_registry(tmp_path):
     assert len(runner.started) == len(res.runs)  # exactly one process per run
     for r in res.runs:
         assert r.measurements and all(m.run_id == r.run_id for m in r.measurements)
-        assert {m.source for m in r.measurements} == {"speed-dreams 2.4.2"}
+        assert {m.source for m in r.measurements} == {"simulation 2.4.2"}
         assert all(m.metadata["synthetic"] is False for m in r.measurements)
         assert {p.metric for p in r.processed_measurements} == {"lap_time", "top_speed"}
     an = svc.analyse(res)

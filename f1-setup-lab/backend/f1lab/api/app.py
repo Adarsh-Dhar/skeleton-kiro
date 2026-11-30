@@ -30,14 +30,12 @@ from db.config import resolve_db_url
 from db.guard import install_guard
 from f1lab import __version__
 from f1lab import errors as app_errors
-from f1lab.provenance import NOTICES, SYNTHETIC_NOTICE
-from f1lab.adapters.vehicle_model import FACTORS
+from f1lab.provenance import NOTICES, SPEED_DREAMS_NOTICE, SD_FACTOR_LABELS
 from f1lab.api.schemas import (
     METHODS,
     AnalysisRequest,
     ExperimentRequest,
     OptimiseRequest,
-    default_factors,
 )
 from f1lab.services import lab as lab_module
 from f1lab.services.lab import DESIGN_CONTROLS, LabService
@@ -151,17 +149,15 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
     def meta():
         sim = lab.simulator_status_view()  # cached; reads nothing from disk except the session-type names
         return {
-            "notice": SYNTHETIC_NOTICE, "notices": dict(NOTICES),
+            "notice": SPEED_DREAMS_NOTICE, "notices": dict(NOTICES),
             "modes": [
-                {"id": "speed_dreams", "label": "Speed Dreams simulator", "available": sim["installed"],
+                {"id": "speed_dreams", "label": "Engine", "available": sim["installed"],
                  "reason": None if sim["installed"] else sim["reason"]},
-                {"id": "synthetic", "label": "Synthetic model", "available": True, "reason": None},
             ],
             "session_options": {k: sim[k] for k in ("cars", "tracks", "ai_drivers", "session_types")},
             "simulator_status": sim,
             "version": __version__, "trialforge_version": trialforge.__version__,
-            "factors": {k: {**v} for k, v in FACTORS.items()},
-            "default_factors": {k: s.model_dump() for k, s in default_factors().items()},
+            "factor_labels": dict(SD_FACTOR_LABELS),
             "methods": [{"id": m, "description": METHOD_INFO[m], "uses": list(DESIGN_CONTROLS.get({"full_factorial": "factorial"}.get(m, m), ()))} for m in METHODS],
             "optimisers": [{"id": "bayesian", "description": "Gaussian-process surrogate + Expected Improvement, constraint-aware"},
                            {"id": "optuna", "description": "Optuna sampler seeded with your results"},
@@ -222,6 +218,10 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
     @app.post("/api/experiments/{exp_id}/cancel")
     async def cancel(exp_id: str):
         return await lab.cancel(exp_id)
+
+    @app.delete("/api/experiments/{exp_id}")
+    async def delete_experiment(exp_id: str):
+        return await lab.delete(exp_id)
 
     @app.post("/api/experiments/{exp_id}/retry", status_code=202)
     async def retry(exp_id: str):

@@ -1,0 +1,29 @@
+# F1 SETUP LAB + Speed Dreams in a single Linux amd64 container.
+# The F1 backend and the simulator share one filesystem, so the adapter finds
+# /usr/local/bin/sd and the game data under /app/share/games/speed-dreams-2.
+# Build context is the repository root:
+#   docker compose -f f1-setup-lab/docker/docker-compose.yml up -d --build
+services:
+  f1-setup-lab:
+    build:
+      context: ../..
+      dockerfile: f1-setup-lab/docker/Dockerfile
+    image: f1-setup-lab:latest
+    container_name: f1-setup-lab
+    ports:
+      - "8001:8001"
+    environment:
+      TRIALFORGE_DB: /data/trialforge.db
+      SPEED_DREAMS_BIN: /usr/local/bin/sd
+      SPEED_DREAMS_DATADIR: /app/share/games/speed-dreams-2
+      F1LAB_FRONTEND_DIR: /opt/f1-setup-lab/frontend
+      PORT: "8001"
+    volumes:
+      - sd-flatpak:/var/lib/flatpak   # persistent Speed Dreams (Flathub) install
+      - f1-data:/data                 # database + Speed Dreams run directories
+    restart: unless-stopped
+
+volumes:
+  sd-flatpak:
+    name: sd-flatpak                  # reuses the existing discovery-lab install
+  f1-data:

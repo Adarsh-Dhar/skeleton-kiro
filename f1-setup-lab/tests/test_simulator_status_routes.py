@@ -71,38 +71,51 @@ def test_timed_out_check_reports_timeout_and_keeps_previous_result(tmp_path, db_
         assert c.get("/api/meta/simulator-status").json()["reason"] == "check timed out"
 
 
-def test_failed_check_returns_empty_lists_and_synthetic_results_stay_identical(tmp_path, db_path, monkeypatch):
+def test_failed_check_returns_empty_lists_and_speed_dreams_results_stay_identical(tmp_path, db_path, monkeypatch):
+    """A failed check empties the option lists and disables the only mode; stored Speed Dreams results are unaffected."""
     monkeypatch.delenv("SPEED_DREAMS_BIN", raising=False)
     datadir = make_datadir(tmp_path)
     exe = _exe(tmp_path / "sd")
-    body = {"experiment_id": "syn-identical", "name": "syn", "simulator": {"latency_seconds": 0.0},
+    body = {"experiment_id": "sd-identical", "name": "sd", "mode": "speed_dreams",
+            "car": CAR, "track": TRACK, "ai_driver": "simplix", "session_type": "practice", "laps": 3,
+            "simulator": {"max_retries": 0},
             "design": {"method": "ofat", "replicates": 1, "run_budget": 12}}  # fmt: skip
 
-    def run_synthetic(client):
+    def run_sd(client):
         assert client.post("/api/experiments", json=body).status_code == 201
-        assert client.post("/api/experiments/syn-identical/execute").status_code == 202
-        wait_done(client, "syn-identical")
-        rows = client.get("/api/experiments/syn-identical/runs").json()
-        csv = client.get("/api/experiments/syn-identical/export/runs.csv").text
+        assert client.post("/api/experiments/sd-identical/execute").status_code == 202
+        wait_done(client, "sd-identical")
+        rows = client.get("/api/experiments/sd-identical/runs").json()
+        csv = client.get("/api/experiments/sd-identical/export/runs.csv").text
         return rows, csv
 
-    lab1 = _lab(tmp_path, db_path, exe, datadir)
+    from sd_fake import ResponsiveFakeRunner
+
+    lab1 = LabService(db_path, data_dir=str(tmp_path), speed_dreams_runner=ResponsiveFakeRunner(),
+                      speed_dreams_datadir=datadir, speed_dreams_executable=exe)
     with TestClient(create_app(db_path, lab_factory=lambda: lab1)) as c:
         assert c.get("/api/meta/simulator-status").json()["installed"]
-        rows_before, csv_before = run_synthetic(c)
+        rows_before, csv_before = run_sd(c)
     assert rows_before and all(r["status"] == "completed" for r in rows_before)
 
     os.remove(exe)  # the installation disappears
-    db2 = str(tmp_path / "second.db")
-    lab2 = _lab(tmp_path, db2, exe, datadir)
-    with TestClient(create_app(db2, lab_factory=lambda: lab2)) as c:
+    # the stored experiment lives in db_path: re-open the same database with a fresh LabService
+    lab3 = LabService(db_path, data_dir=str(tmp_path), speed_dreams_runner=ResponsiveFakeRunner(),
+                      speed_dreams_datadir=datadir, speed_dreams_executable=exe)
+    with TestClient(create_app(db_path, lab_factory=lambda: lab3)) as c:
         st = c.post("/api/meta/simulator-status/check").json()
         assert not st["installed"] and st["reason"] == "executable missing"
         assert st["cars"] == st["tracks"] == st["ai_drivers"] == st["session_types"] == []
         meta = c.get("/api/meta").json()
         assert all(v == [] for v in meta["session_options"].values())
-        assert next(m for m in meta["modes"] if m["id"] == "synthetic")["available"] is True
-        rows_after, csv_after = run_synthetic(c)
+        assert [m["id"] for m in meta["modes"]] == ["speed_dreams"] and meta["modes"][0]["available"] is False
+        # the stored experiment and its results remain readable and identical
+        rows_after = c.get("/api/experiments/sd-identical/runs").json()
+        csv_after = c.get("/api/experiments/sd-identical/export/runs.csv").text
+        detail = c.get("/api/experiments/sd-identical").json()
+        assert detail["mode"] == "speed_dreams" and detail["source_label"] == "SIMULATION"
+        # and a new experiment cannot be created while the simulator is unavailable
+        assert c.post("/api/experiments", json={**body, "experiment_id": "sd-new"}).status_code == 422
 
     assert csv_after == csv_before
     assert [(r["run_id"], r["status"], r["outcomes"]) for r in rows_after] == [(r["run_id"], r["status"], r["outcomes"]) for r in rows_before]

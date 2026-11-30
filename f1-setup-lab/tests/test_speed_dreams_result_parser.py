@@ -62,7 +62,7 @@ def test_missing_result_file_names_expected_path(tmp_path: Path) -> None:
     run_dir = tmp_path / "run"
     with pytest.raises(AdapterError) as exc:
         parse_result(run_dir)
-    assert str(exc.value) == f"Speed Dreams result file not found, expected {expected_result_path(run_dir)}"
+    assert str(exc.value) == f"result file not found, expected {expected_result_path(run_dir)}"
 
 
 def test_unparseable_file_names_file_and_first_error(tmp_path: Path) -> None:
@@ -71,5 +71,5 @@ def test_unparseable_file_names_file_and_first_error(tmp_path: Path) -> None:
     with pytest.raises(AdapterError) as exc:
         parse_result(run_dir)
     msg = str(exc.value)
-    assert msg.startswith(f"Speed Dreams result file {path} cannot be parsed: ")
+    assert msg.startswith(f"result file {path} cannot be parsed: ")
     assert "mismatched tag" in msg

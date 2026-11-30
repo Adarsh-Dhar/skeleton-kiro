@@ -143,15 +143,14 @@ def _heading(page, text):
 def _open_new(page):
     page.goto(page.base + "/#/new")
     _heading(page, "Create experiment")
-    # the simulator probe may still be in flight: wait until the mode select offers speed_dreams enabled
-    page.wait_for_selector("#mode option[value='speed_dreams']:not([disabled])", state="attached", timeout=10000)
+    # the simulator probe may still be in flight: wait until the engine panels are shown
+    page.wait_for_selector("#sd-session:not([hidden]) #car", state="attached", timeout=10000)
 
 
-def _fill_sd_session(page, car=CAR, track=TRACK, ai=AI, stype="practice", laps=3):
+def _fill_sd_session(page, car=CAR, track=TRACK, ai=AI, laps=3):
     page.select_option("#car", car)
     page.select_option("#track", track)
     page.select_option("#aidriver", ai)
-    page.select_option("#stype", stype)
     page.fill("#slaps", str(laps))
 
 
@@ -180,33 +179,25 @@ def _wait_experiment_done(page, exp_id: str, timeout: float = 60.0) -> dict:
 
 
 # ------------------------------------------------------------------ mode selection and session controls
-def test_speed_dreams_mode_shows_session_controls_and_hides_synthetic(page):
+def test_speed_dreams_is_the_only_source_and_shows_session_controls(page):
     _open_new(page)
-    mode = page.locator("#mode")
-    options = mode.locator("option").all_inner_texts()
-    assert any("Speed Dreams" in o for o in options) and any("Synthetic" in o for o in options)
-    # Speed Dreams is detected: it is preselected and its controls are visible, the synthetic ones hidden
-    assert mode.input_value() == "speed_dreams"
+    # there is no simulation-source selector: the engine is the only source and is implied
+    assert page.locator("#mode").count() == 0
     assert page.locator("#sd-session").is_visible() and page.locator("#sd-factors").is_visible()
     assert page.locator("#sd-objective").is_visible() and page.locator("#sd-sim").is_visible()
-    assert not page.locator("#syn-factors").is_visible() and not page.locator("#syn-sim").is_visible()
-    for sel in ("#car", "#track", "#aidriver", "#stype"):
+    # the removed synthetic panels are gone from the DOM entirely
+    for sel in ("#syn-factors", "#syn-objective", "#syn-sim", "#minstab", "#tyre", "#lat", "#stint", "#fault"):
+        assert page.locator(sel).count() == 0, sel
+    # there is no session-type selector either: only practice sessions are supported and it is implied
+    assert page.locator("#stype").count() == 0
+    for sel in ("#car", "#track", "#aidriver"):
         assert page.locator(sel).is_visible()
     assert page.locator("#car option").all_inner_texts()[1:] == [CAR]
     assert page.locator("#track option").all_inner_texts()[1:] == [TRACK]
     assert page.locator("#aidriver option").all_inner_texts()[1:] == [AI]
-    assert page.locator("#stype option").all_inner_texts()[1:] == ["practice"]
-    # run-budget estimate is shown for the Speed Dreams mode
+    # run-budget estimate is shown
     page.wait_for_function("document.querySelector('#sd-estimate') && !document.querySelector('#sd-estimate').hidden", timeout=5000)
     assert "runs fit" in page.inner_text("#sd-estimate")
-    # switching to synthetic hides every Speed Dreams control and shows the synthetic factor table
-    page.select_option("#mode", "synthetic")
-    assert page.locator("#syn-factors").is_visible() and page.locator("#syn-sim").is_visible()
-    assert not page.locator("#sd-session").is_visible() and not page.locator("#sd-factors").is_visible()
-    assert page.locator("#syn-factors input[data-en]").count() >= 4
-    # and back again
-    page.select_option("#mode", "speed_dreams")
-    assert page.locator("#sd-session").is_visible() and not page.locator("#syn-factors").is_visible()
     assert page.errors == []
 
 
@@ -228,6 +219,12 @@ def test_selecting_a_car_loads_its_actual_adjustable_parameters(page):
     assert len(extras) >= 1
     names = [e.get_attribute("data-extra") for e in extras]
     assert "front_clift" in names and "rear_clift" in names
+    select_all = page.locator("#sd-extra-all")
+    assert select_all.is_visible() and not select_all.is_checked()
+    select_all.check()
+    assert page.locator("[data-extra]:checked").count() == len(extras)
+    select_all.uncheck()
+    assert page.locator("[data-extra]:checked").count() == 0
     assert requested and f"car={CAR}" in requested[0]
     page.unroute("**/api/meta/car-factors**")
     assert page.errors == []
@@ -242,27 +239,27 @@ def test_missing_session_options_block_submission_without_a_request(page):
     page.locator("#f button[type=submit]").click()
     page.wait_for_selector("#err .errors", timeout=5000)
     err = page.inner_text("#err")
-    for what in ("car", "track", "AI driver", "session type"):
+    for what in ("car", "track", "AI driver"):
         assert what in err
     assert posts == []  # nothing was sent to the API
     page.unroute("**/api/experiments")
     assert page.errors == []
 
 
-def test_unavailable_speed_dreams_is_disabled_and_rejected(down_page):
+def test_unavailable_speed_dreams_blocks_creation_with_install_instructions(down_page):
     down_page.goto(down_page.base + "/#/new")
     _heading(down_page, "Create experiment")
-    opt = down_page.locator("#mode option[value='speed_dreams']")
-    assert opt.get_attribute("disabled") is not None and "unavailable" in opt.inner_text()
-    assert "Speed Dreams is unavailable" in down_page.inner_text("#sd-status")
+    assert down_page.locator("#mode").count() == 0
+    assert "Engine is unavailable" in down_page.inner_text("#sd-status")
     assert "f1-setup-lab/README.md" in down_page.inner_text("#sd-status")
-    assert down_page.locator("#mode").input_value() == "synthetic"
-    assert down_page.locator("#syn-factors").is_visible() and not down_page.locator("#sd-session").is_visible()
-    # the dashboard status panel reports the same state
-    down_page.goto(down_page.base + "/#/dashboard")
-    _heading(down_page, "Dashboard")
-    status_text = down_page.inner_text("#sim-status").lower()
-    assert "not available" in status_text and "executable missing" in status_text
+    # the form itself refuses to submit while Speed Dreams is unavailable: no request leaves the page
+    posts = []
+    down_page.route("**/api/experiments", lambda r: posts.append(r.request.method) if r.request.method == "POST" else r.continue_())
+    down_page.fill("#name", "blocked")
+    down_page.locator("#f button[type=submit]").click()
+    down_page.wait_for_selector("#err .errors", timeout=5000)
+    assert "unavailable" in down_page.inner_text("#err").lower() or "not installed" in down_page.inner_text("#err").lower()
+    assert posts == []
     # and the API rejects a speed_dreams experiment while unavailable
     req = urllib.request.Request(
         down_page.base + "/api/experiments", data=json.dumps(SD_BODY).encode(),
@@ -271,7 +268,13 @@ def test_unavailable_speed_dreams_is_disabled_and_rejected(down_page):
         urllib.request.urlopen(req)
         raise AssertionError("speed_dreams creation should have been rejected")
     except urllib.error.HTTPError as e:
-        assert e.code == 422 and "not available" in e.read().decode()
+        assert e.code == 422 and ("not available" in e.read().decode() or "executable missing" in e.read().decode())
+    # the dashboard status panel reports the same state
+    down_page.unroute("**/api/experiments")
+    down_page.goto(down_page.base + "/#/dashboard")
+    _heading(down_page, "Dashboard")
+    status_text = down_page.inner_text("#sim-status").lower()
+    assert "not available" in status_text and "executable missing" in status_text
     assert down_page.errors == []
 
 
@@ -300,15 +303,13 @@ def test_create_experiment_sends_the_speed_dreams_request_and_shows_provenance(p
     assert (body["car"], body["track"], body["ai_driver"], body["session_type"], body["laps"]) == (CAR, TRACK, AI, "practice", 3)
     assert body["extra_parameters"] and all(isinstance(x, str) for x in body["extra_parameters"])
     assert body["design"]["method"] and body["design"]["run_budget"] >= 1
-    # no synthetic-only fields leak into a Speed Dreams request
-    assert "min_stability" not in body and "also_minimise_tyre_wear" not in body
+    # the request carries only Speed Dreams fields - no removed synthetic-only keys
+    for gone in ("min_stability", "also_minimise_tyre_wear", "factors", "latency_seconds", "stint_laps", "fault_rate"):
+        assert gone not in body, gone
     # the design page labels the experiment with its Speed Dreams provenance
     _heading(page, "SD wing check")
     chip = page.locator("#header-label")
     assert chip.inner_text() == LABEL_SPEED_DREAMS and "speed_dreams" in chip.get_attribute("class")
-    badge = page.locator("#source-label")
-    assert badge.text_content() == LABEL_SPEED_DREAMS
-    assert page.inner_text("#banner") == SPEED_DREAMS_NOTICE
     # and the stored experiment agrees
     d = json.loads(urllib.request.urlopen(page.base + f"/api/experiments/{exp_id}").read())
     assert d["mode"] == "speed_dreams" and d["source_label"] == LABEL_SPEED_DREAMS
@@ -335,8 +336,7 @@ def test_run_monitor_shows_top_speed_and_source_provenance(page):
     headers = [h.text_content().strip() for h in page.locator("#runs-root table thead th").all()]
     assert "Top speed" in headers and "Stability" not in headers
     assert page.locator("#header-label").inner_text() == LABEL_SPEED_DREAMS
-    sources = [s.lower() for s in page.locator("#runs-root table tbody .chip.speed_dreams").all_inner_texts()]
-    assert sources and all("speed dreams simulation" in s for s in sources)
+    assert page.locator("#runs-root table thead th", has_text="Source").count() == 0
     # every completed run reports a numeric top speed
     assert page.locator("#runs-root table tbody tr").count() == len(d["runs"])
     assert page.errors == []

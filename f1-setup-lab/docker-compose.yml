@@ -1,0 +1,8 @@
+# Thin wrapper so `docker compose up -d` works from f1-setup-lab/.
+# Relative paths (build context, dockerfile) resolve relative to
+# docker/docker-compose.yml, so no duplication of service config here.
+# Match the project name Compose derives from docker/ so this adopts the
+# already-running container instead of creating a conflicting second one.
+name: docker
+include:
+  - docker/docker-compose.yml

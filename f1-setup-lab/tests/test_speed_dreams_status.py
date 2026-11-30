@@ -23,7 +23,10 @@ def _script(path: Path, body: str) -> Path:
 
 def _datadir(root: Path) -> Path:
     d = root / "data"
-    (d / "cars" / "models" / "sc-cavallo-360").mkdir(parents=True)
+    car = d / "cars" / "models" / "sc-cavallo-360"
+    car.mkdir(parents=True)
+    (car / "sc-cavallo-360.xml").write_text("<x/>")
+    (d / "cars" / "models" / "broken-car").mkdir()  # no Setup_File: the simulator ignores it
     (d / "tracks" / "road" / "jarama").mkdir(parents=True)
     (d / "drivers" / "simplix").mkdir(parents=True)
     (d / "drivers" / "simplix" / "simplix.xml").write_text("<x/>")
@@ -38,6 +41,25 @@ def test_success_lists_cars_tracks_drivers(tmp_path):
     assert st.executable_path == str(exe)
     assert (st.cars, st.tracks, st.ai_drivers) == (["sc-cavallo-360"], ["jarama"], ["simplix"])
     assert st.checked_at.utcoffset() is not None and "+" in st.checked_at_iso or "-" in st.checked_at_iso[10:]
+
+
+def test_data_only_driver_dirs_are_not_listed(tmp_path):
+    """A drivers/ subdirectory without a compiled <module>.so cannot race ("No competitor")."""
+    prefix = tmp_path / "prefix"
+    data = prefix / "share" / "games" / "speed-dreams-2"
+    car = data / "cars" / "models" / "sc-cavallo-360"
+    car.mkdir(parents=True)
+    (car / "sc-cavallo-360.xml").write_text("<x/>")
+    (data / "tracks" / "road" / "jarama").mkdir(parents=True)
+    for mod in ("simplix", "urbanski"):
+        (data / "drivers" / mod).mkdir(parents=True)
+    modules = prefix / "lib" / "games" / "speed-dreams-2" / "drivers"
+    (modules / "simplix").mkdir(parents=True)
+    (modules / "simplix" / "simplix.so").write_text("")
+    (modules / "urbanski").mkdir(parents=True)  # data dir exists but no urbanski.so
+    exe = _script(tmp_path / "sd", 'echo "Speed Dreams v2.4.2"')
+    st = SimulatorStatusProbe(exe, datadir=data).check()
+    assert st.ai_drivers == ["simplix"]
 
 
 def test_env_var_wins_over_settings(tmp_path, monkeypatch):

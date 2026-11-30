@@ -65,6 +65,6 @@ def test_extra_parameters_reject_unknown_and_unavailable(client):
     body = {**SD, "extra_parameters": ["not_a_parameter"]}
     r = client.post("/api/experiments", json=body)
     assert r.status_code == 422 and "not_a_parameter" in r.text
-    # synthetic mode forbids extra_parameters
+    # the request is rejected: the mode defaults to the simulator and the session options are required
     r = client.post("/api/experiments", json={"name": "syn", "extra_parameters": ["mass"]})
-    assert r.status_code == 422 and "speed_dreams" in r.text
+    assert r.status_code == 422 and "session option" in r.text

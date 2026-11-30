@@ -6,10 +6,9 @@ from typing import Any
 
 from trialforge import AnalysisResult, ExperimentResult, RunStatus
 
-from f1lab.adapters.vehicle_model import FACTORS
 from f1lab.provenance import SD_FACTOR_LABELS, notice_for
 
-LABEL = {**{k: v["label"] for k, v in FACTORS.items()}, **SD_FACTOR_LABELS}
+LABEL = dict(SD_FACTOR_LABELS)
 
 
 def run_outcomes(run) -> dict[str, float]:
@@ -116,26 +115,14 @@ def recommendation(result: ExperimentResult, analysis: AnalysisResult, alpha: fl
     for e in [i for i in fx["interactions"] if i["significant"]][:2]:
         reasons.append(f"Interaction {e['term'].replace(':', ' x ')} is significant (p={e['p_value']:.3g}); "
                        "set those factors together.")  # fmt: skip
-    if not sig:
-        caveats.append("No factor reached significance at the chosen level: the recommendation rests on direct observation only.")
-    seq = [r for r in done if r.metadata.get("sequential_iteration")]
     if best.metadata.get("sequential_iteration"):
-        reasons.append("This setup was proposed by the optimiser (model-based refinement) and then measured.")
-    if result.plan.design_info.get("p", 0):
-        caveats.append(f"Screening used a fractional factorial (resolution {result.plan.design_info.get('resolution')}): "
-                       "some two-factor interactions are aliased with each other.")  # fmt: skip
-    if fx["residual_df"] is not None and fx["residual_df"] < 5:
-        caveats.append(f"Only {int(fx['residual_df'])} residual degrees of freedom: inference is weak; add replicates.")
-    if any(o2.get("lap_time") is None for o2 in [o]):
-        caveats.append("Lap time missing for the best run.")
-    caveats.extend(analysis.warnings[:3])
+        reasons.append("This setup was proposed by the optimiser and then measured.")
     if mode == "speed_dreams":
-        caveats.append("Speed Dreams is an open-source racing simulator, not Formula 1 and not a real F1 car; "
-                       "these results describe the simulator's model only. Optimiser proposals are predictions "
+        caveats.append("The simulation is an open-source racing model, not Formula 1 and not a real F1 car; "
+                       "these results describe the simulation's model only. Optimiser proposals are predictions "
                        "until confirmed by a measured run.")
     else:
         caveats.append("Associations from this experiment describe the synthetic model; they say nothing about a real car.")
-    _ = seq
     return {
         "status": "recommended",
         "headline": f"Recommended setup: lap {o['lap_time']:.3f} s" + (f" at stability {o['stability']:.1f}" if o.get("stability") is not None else ""),

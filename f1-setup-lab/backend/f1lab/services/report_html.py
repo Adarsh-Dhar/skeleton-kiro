@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from html import escape as e
 
-from f1lab.provenance import notice_for
+from f1lab.provenance import label_for, notice_for
 
 
 def _table(headers: list[str], rows: list[list]) -> str:
@@ -13,12 +13,13 @@ def _table(headers: list[str], rows: list[list]) -> str:
     return f"<table><thead><tr>{th}</tr></thead><tbody>{tr}</tbody></table>"
 
 
-def render(name: str, hypothesis: str, rec: dict, design: dict, runs: list[dict], fx: dict, report: dict, mode: str = "synthetic",
+def render(name: str, hypothesis: str, rec: dict, design: dict, runs: list[dict], fx: dict, report: dict, mode: str = "speed_dreams",
            ) -> str:
-    # The secondary measurement depends on the simulation source: the synthetic model reports a stability score,
-    # Speed Dreams reports only what its result files contain (lap time and top speed) - never a stability score.
+    # The secondary measurement depends on the simulation source: the simulator reports only what its
+    # result files contain (lap time and top speed) - never a stability score. The synthetic branch
+    # remains only so historical experiments keep their original report format.
     second, second_head, second_fmt = ("top_speed", "top speed (km/h)", ".1f") if mode == "speed_dreams" else ("stability", "stability", ".1f")
-    source = "Speed Dreams simulator" if mode == "speed_dreams" else "synthetic vehicle model"
+    source = "F1 SETUP LAB simulation" if mode == "speed_dreams" else "synthetic vehicle model"
     notices = [notice_for(mode)]
     notice_html = "".join(f'<p class="warn"><strong>{e(n)}</strong></p>' for n in notices)
     setup = rec.get("setup") or {}
@@ -39,16 +40,15 @@ def render(name: str, hypothesis: str, rec: dict, design: dict, runs: list[dict]
 th,td{{border:1px solid #ccc;padding:.25rem .5rem;text-align:left;font-variant-numeric:tabular-nums}}th{{background:#f0f0f0}}
 .best{{background:#e8f6ea;border:1px solid #2e8b3d;padding:.6rem 1rem;border-radius:6px}}</style></head><body>
 <h1>{e(name)}</h1><p><em>F1 SETUP LAB - experiment report (TRIALFORGE report v{e(str(report.get("report_version", "")))})</em></p>
-<p>Simulation source: <strong>{e(source)}</strong>. Measurements are simulator output, not Formula 1 or real-car data.</p>
+<p>Simulation source: <strong>{e(source)}</strong> ({e(label_for(mode))}). Measurements are simulation output, not Formula 1 or real-car data.</p>
 {notice_html}
 <h2>Hypothesis</h2><p>{e(hypothesis or "(none stated)")}</p>
 <h2>Recommendation</h2><div class="best"><strong>{e(rec.get("headline", ""))}</strong>{_table(["parameter", "value"], best_rows) if best_rows else ""}
 <ul>{"".join(f"<li>{e(x)}</li>" for x in rec.get("reasons", []))}</ul></div>
 <h2>Design</h2><p>{e(str(design.get("type", "")))}; {design.get("runs_planned", "")} planned runs; seed {e(str(design.get("seed", "")))}.
-{e(", ".join(design.get("defining_relation", [])))} {("Resolution " + str(design.get("resolution"))) if design.get("resolution") else ""}</p>
+{("Resolution " + str(design.get("resolution"))) if design.get("resolution") else ""}</p>
 <h2>Factor effects on lap time (low to high of tested range)</h2>{_table(["factor", "seconds", "p", "significant"], eff_rows)}
 <h2>ANOVA (Type II)</h2>{_table(["term", "SS", "df", "F", "p"], anova_rows) if anova_rows else "<p>Not available (insufficient residual degrees of freedom).</p>"}
 <h2>All runs</h2>{_table(head, run_rows)}
-<h2>Limitations</h2><ul>{"".join(f"<li>{e(x)}</li>" for x in rec.get("caveats", []) + report.get("limitations", []))}</ul>
 <p><small>Generated {e(str(report.get("generated_at", "")))} - spec hash {e(str(report.get("reproducibility", {}).get("specification_hash", ""))[:16])}</small></p>
 </body></html>"""

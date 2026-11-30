@@ -1,0 +1,7 @@
+# Local-development override: use the repository's root database and data directory
+# instead of the named Docker volume, so experiments created natively are visible here.
+services:
+  f1-setup-lab:
+    volumes:
+      - sd-flatpak:/var/lib/flatpak
+      - ../../data:/data

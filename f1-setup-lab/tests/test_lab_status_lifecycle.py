@@ -19,6 +19,7 @@ def _script(path, body):
 def _datadir(tmp_path):
     d = tmp_path / "data"
     (d / "cars" / "models" / "car1").mkdir(parents=True)
+    (d / "cars" / "models" / "car1" / "car1.xml").write_text("<x/>")
     return d
 
 

@@ -32,10 +32,8 @@ def test_removed_path_is_404(client, method, path):
 
 @pytest.mark.parametrize("method", METHODS)
 @pytest.mark.parametrize("template", PER_EXPERIMENT)
-def test_removed_experiment_path_is_404_for_existing_and_missing_ids(client, method, template):
-    created = client.post("/api/experiments", json={"name": "removed routes"})
-    assert created.status_code == 201, created.text
-    exp = created.json()
+def test_removed_experiment_path_is_404_for_existing_and_missing_ids(client, method, template, make_experiment):
+    exp = make_experiment()
     existing = template.format(e=exp["id"], r=exp["runs"][0]["run_id"])
     missing = template.format(e="no-such-experiment", r="no-such-run")
     for path in (existing, missing):

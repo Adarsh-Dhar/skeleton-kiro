@@ -1,4 +1,7 @@
-"""ExperimentRequest mode and Speed Dreams session options (Requirements 1.4, 1.5, 1.8, 1.9)."""
+"""ExperimentRequest mode and Speed Dreams session options.
+
+Speed Dreams is the only production simulation source: ``synthetic`` and every other value is rejected.
+"""
 
 import pytest
 from pydantic import ValidationError
@@ -8,21 +11,24 @@ from f1lab.api.schemas import ExperimentRequest
 SD = {"mode": "speed_dreams", "car": "c", "track": "t", "ai_driver": "a", "session_type": "practice", "laps": 3}
 
 
-def test_synthetic_is_default_and_takes_no_options():
-    assert ExperimentRequest(name="x").mode == "synthetic"
-    with pytest.raises(ValidationError, match="only allowed with mode 'speed_dreams'"):
-        ExperimentRequest(name="x", car="c")
+def test_speed_dreams_is_the_default_and_requires_options():
+    req = ExperimentRequest(name="x", **SD)
+    assert req.mode == "speed_dreams"
+    with pytest.raises(ValidationError, match="car"):
+        ExperimentRequest(name="x")
 
 
-def test_speed_dreams_accepts_full_options():
-    assert ExperimentRequest(name="x", **SD).laps == 3
-
-
-@pytest.mark.parametrize("mode", ["imported", "csv", ""])
-def test_rejected_mode_names_accepted_values(mode):
+def test_synthetic_mode_is_rejected():
     with pytest.raises(ValidationError) as e:
-        ExperimentRequest(name="x", mode=mode)
-    assert "speed_dreams" in str(e.value) and "synthetic" in str(e.value)
+        ExperimentRequest(name="x", mode="synthetic", **{k: v for k, v in SD.items() if k != "mode"})
+    assert "speed_dreams" in str(e.value)
+
+
+@pytest.mark.parametrize("mode", ["imported", "csv", "", "synthetic", "Synthetic"])
+def test_rejected_mode_names_accepted_value(mode):
+    with pytest.raises(ValidationError) as e:
+        ExperimentRequest(name="x", mode=mode, **{k: v for k, v in SD.items() if k != "mode"})
+    assert "speed_dreams" in str(e.value)
 
 
 @pytest.mark.parametrize("key", ["car", "track", "ai_driver", "session_type", "laps"])

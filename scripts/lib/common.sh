@@ -78,14 +78,25 @@ ensure_wheel() {
 port_free() {
     "$1" - "$2" <<'EOF'
 import socket, sys
+port = int(sys.argv[1])
+# A bind test alone is not enough: a listener on another stack (e.g. Docker
+# Desktop publishing *:port, which answers on 127.0.0.1 too) does not block a
+# 127.0.0.1 bind but still steals the port from clients. Check both.
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 try:
-    s.bind(("127.0.0.1", int(sys.argv[1])))
+    s.bind(("127.0.0.1", port))
 except OSError:
     sys.exit(1)
-finally:
-    s.close()
+s.close()
+c = socket.socket()
+c.settimeout(1.0)
+try:
+    c.connect(("127.0.0.1", port))
+except OSError:
+    sys.exit(0)  # nothing answers: the port is free
+c.close()
+sys.exit(1)  # something is already serving on 127.0.0.1:port
 EOF
 }
 

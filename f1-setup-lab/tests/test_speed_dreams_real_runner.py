@@ -233,7 +233,7 @@ async def test_missing_executable_raises_and_starts_nothing(tmp_path: Path) -> N
     missing = tmp_path / "nope" / "speed-dreams-2"
     runner = RealRunner(missing)
     run_dir = tmp_path / "run"
-    with pytest.raises(AdapterError, match="Speed Dreams is not installed") as exc:
+    with pytest.raises(AdapterError, match="engine is not installed") as exc:
         await runner.start(run_dir, "ok", 30)
     assert str(missing) in str(exc.value)
     assert not run_dir.exists() and not runner._live
@@ -244,14 +244,14 @@ async def test_non_executable_file_raises(tmp_path: Path) -> None:
     path.write_text("#!/bin/sh\nexit 0\n")
     path.chmod(path.stat().st_mode & ~(stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))
     runner = RealRunner(path)
-    with pytest.raises(AdapterError, match="Speed Dreams is not installed") as exc:
+    with pytest.raises(AdapterError, match="engine is not installed") as exc:
         await runner.start(tmp_path / "run", "ok", 30)
     assert str(path) in str(exc.value)
     assert not (tmp_path / "run").exists() and not runner._live
 
 
 async def test_unset_path_raises(tmp_path: Path) -> None:
-    with pytest.raises(AdapterError, match="Speed Dreams is not installed"):
+    with pytest.raises(AdapterError, match="engine is not installed"):
         await RealRunner().start(tmp_path / "run", "ok", 30)
 
 
@@ -277,7 +277,7 @@ async def test_invalid_env_path_is_not_replaced_by_settings_field(
 ) -> None:
     bad = tmp_path / "missing-bin"
     monkeypatch.setenv(ENV_BIN, str(bad))
-    with pytest.raises(AdapterError, match="Speed Dreams is not installed") as exc:
+    with pytest.raises(AdapterError, match="engine is not installed") as exc:
         await RealRunner(stub).start(tmp_path / "run", "ok", 30)
     assert str(bad) in str(exc.value)
     assert not (tmp_path / "run").exists()

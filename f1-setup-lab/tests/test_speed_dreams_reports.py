@@ -95,10 +95,10 @@ def test_report_html_is_mode_aware_and_carries_the_notice(sd_client, done):
     r = sd_client.get(f"/api/experiments/{eid}/report.html")
     assert r.status_code == 200
     html = r.text.lower()
-    assert "speed dreams simulator" in html
+    assert "f1 setup lab simulation" in html
     assert "top speed" in html and "lap" in html
     assert "not formula 1" in html
-    assert "prediction" in html or "simulator's model" in html or "simulator" in html
+    assert "prediction" in html or "simulation's model" in html or "simulation" in html
     # nothing invented for Speed Dreams: no stability score, sectors or tyre degradation columns/claims
     assert "stability" not in html and "sector" not in html and "tyre degradation" not in html
 
@@ -113,7 +113,7 @@ def test_csv_exports_carry_provenance_label_with_data_rows(sd_client, done):
         assert rows, kind
         assert column in rows[0], (kind, rows[0].keys())
         assert {row[column] for row in rows} == {LABEL_SPEED_DREAMS}, kind
-        assert r.headers["x-data-notice"].startswith("Data from the Speed Dreams")
+        assert r.headers["x-data-notice"].startswith("SIMULATED DATA")
     # measurements really are simulator output: lap_time and top_speed rows exist
     metrics = {row["metric"] for row in _rows(sd_client.get(f"/api/experiments/{eid}/export/measurements.csv").text)}
     assert {"lap_time", "top_speed"} <= metrics
@@ -131,7 +131,7 @@ def test_measurements_csv_with_zero_data_rows_still_carries_provenance(sd_client
     assert rows == []
     header = next(csv.reader(io.StringIO(resp.text)))
     assert "provenance_label" in header
-    assert resp.headers["x-data-notice"].startswith("Data from the Speed Dreams")
+    assert resp.headers["x-data-notice"].startswith("SIMULATED DATA")
     # the runs CSV still lists the planned runs, all labelled
     run_rows = _rows(sd_client.get(f"/api/experiments/{eid}/export/runs.csv").text)
     assert run_rows and {row["source"] for row in run_rows} == {LABEL_SPEED_DREAMS}

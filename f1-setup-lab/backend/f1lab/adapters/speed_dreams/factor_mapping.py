@@ -34,7 +34,7 @@ NO_UNIT = "none"
 _UNIT_GROUPS: tuple[dict[str, float], ...] = (
     {"Pa": 1.0, "kPa": 1e3, "bar": 1e5, "PSI": 6894.757293168},
     {"m": 1.0, "mm": 1e-3, "cm": 1e-2, "in": 0.0254},
-    {"N/m": 1.0, "kN/m": 1e3},
+    {"N/m": 1.0, "kN/m": 1e3, "lbs/in": 175.12683524647673},  # 1 lbf/in = 4.4482216152605 N / 0.0254 m
     {"N": 1.0, "kN": 1e3},
     {"kg": 1.0, "g": 1e-3},
     {"deg": 1.0, "rad": 57.29577951308232},
@@ -156,7 +156,7 @@ def _parse(path: Path, car: str, what: str) -> ET.Element:
     except (ET.ParseError, OSError, UnicodeDecodeError) as exc:
         raise AdapterError(f"car '{car}': {what} at {path} is unreadable ({exc})") from exc
     if root.tag != "params":
-        raise AdapterError(f"car '{car}': {what} at {path} is not a Speed Dreams params file")
+        raise AdapterError(f"car '{car}': {what} at {path} is not a params file")
     return root
 
 

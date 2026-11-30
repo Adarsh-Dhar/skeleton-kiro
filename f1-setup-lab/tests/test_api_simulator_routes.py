@@ -41,12 +41,12 @@ SD = {"mode": "speed_dreams", "car": CAR, "track": TRACK, "ai_driver": AI, "sess
       "name": "sd", "design": {"method": "full_factorial", "replicates": 1, "center_points": 0, "run_budget": 10}}  # fmt: skip
 
 
-def test_status_available_lists_options_and_meta_offers_both_modes(working):
+def test_status_available_lists_options_and_meta_offers_only_speed_dreams(working):
     st = working.get("/api/meta/simulator-status").json()
     assert st["installed"] and st["version"] == "2.4.2" and st["reason"] is None and CAR in st["cars"] and TRACK in st["tracks"]
     assert "+" in st["checked_at"] or st["checked_at"].endswith("Z") or "-" in st["checked_at"][10:]  # ISO 8601 with offset
     meta = working.get("/api/meta").json()
-    assert [m["id"] for m in meta["modes"]] == ["speed_dreams", "synthetic"] and all(m["available"] for m in meta["modes"])
+    assert [m["id"] for m in meta["modes"]] == ["speed_dreams"] and meta["modes"][0]["available"] is True
     assert meta["session_options"]["cars"] == st["cars"] and meta["session_options"]["ai_drivers"] == st["ai_drivers"]
     again = working.post("/api/meta/simulator-status/check").json()
     assert again["installed"] and again["checked_at"] >= st["checked_at"]
@@ -63,7 +63,8 @@ def test_status_unavailable_has_one_reason_empty_lists_and_blocks_speed_dreams(b
     r = broken.post("/api/experiments", json=SD)
     assert r.status_code == 422 and "executable missing" in r.text
     assert broken.get("/api/experiments").json() == []  # nothing was created
-    assert broken.post("/api/experiments", json={"name": "still works"}).status_code == 201  # synthetic is unaffected
+    # there is no fallback source: a synthetic request is rejected like any other non-Speed-Dreams mode
+    assert broken.post("/api/experiments", json={"name": "still works", "mode": "synthetic"}).status_code == 422
 
 
 def test_failed_run_row_has_reason_and_diagnostics_link(tmp_path, db_path, monkeypatch):

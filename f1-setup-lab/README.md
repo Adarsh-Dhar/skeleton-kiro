@@ -20,7 +20,16 @@ and per experiment: Setup design, Run monitor, Analysis, Optimisation and Report
 ### Install
 
 Install Speed Dreams 2.x on a supported Linux system (the adapter was verified with **Speed Dreams v2.4.2**; native macOS
-and Windows operation is not verified — there the simulator source stays unavailable and the synthetic model remains).
+and Windows operation is not verified — there the simulator source stays unavailable). On macOS or Windows, run F1 SETUP
+LAB in the provided Docker container instead; it installs Speed Dreams from Flathub inside a Linux image and shares the
+repository's `data/trialforge.db` with the native apps:
+
+```bash
+pnpm run start-f1-docker   # build/start the container (first run installs Speed Dreams, several minutes)
+pnpm run logs-f1-docker    # follow container logs
+pnpm run stop-f1-docker    # stop the container
+```
+
 Point the app at the executable, either with the environment variable or the settings field:
 
 ```bash
@@ -31,6 +40,19 @@ export SPEED_DREAMS_DATADIR=/path/to/speed-dreams-2 # optional; otherwise derive
 The status probe runs `<executable> --version` and reads the data directory; it never starts a session and writes no
 Speed Dreams file. `/api/meta` reports `installed`, `version`, the executable path, the last check time, the discovered
 cars, tracks, AI drivers and session types, and the install instructions pointer.
+
+The base Speed Dreams data ships only one car (`sc-cavallo-360`) and one track (`jarama`); the rest of the roster is
+distributed as downloadable asset packs (the same catalog the simulator's own download manager uses). To add them,
+run `scripts/install_speed_dreams_assets.py` against the data directory — it verifies each pack's sha256 and unpacks
+it where the simulator looks for it:
+
+```bash
+python3 scripts/install_speed_dreams_assets.py --datadir /app/share/games/speed-dreams-2            # all cars
+python3 scripts/install_speed_dreams_assets.py --datadir /app/share/games/speed-dreams-2 --kind tracks
+python3 scripts/install_speed_dreams_assets.py --datadir /app/share/games/speed-dreams-2 --filter sc-lynx --dry-run
+```
+
+Installed cars appear in the car selector after "Check again" on the Dashboard.
 
 ### What a Speed Dreams experiment varies
 

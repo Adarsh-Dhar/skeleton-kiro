@@ -13,24 +13,28 @@ from f1lab.api.app import create_app
 
 MISSING = object()
 
-VALID = {"name": "valid experiment", "hypothesis": "h", "min_stability": 85.0, "design": {"replicates": 2}, "simulator": {"latency_seconds": 0.0}}
+from conftest import SD_SESSION
+
+VALID = {**SD_SESSION, "name": "valid experiment", "hypothesis": "h",
+         "design": {"method": "ofat", "replicates": 1, "run_budget": 40}, "simulator": {"max_retries": 1}}
 
 # dotted field path -> candidate invalid values (MISSING removes the key). Each path is an independent field.
 INVALID = {
     "name": [MISSING, 123, "", "   ", "a" * 81, None],
     "hypothesis": [5, "h" * 1001, ["x"]],
     "experiment_id": ["Bad ID", "ab", 7, "-start"],
-    "mode": ["bogus", 3],
-    "min_stability": [-1, 100.5, "abc", None],
-    "also_minimise_tyre_wear": ["notabool"],
+    "mode": ["bogus", "synthetic", 3],
+    "car": [5],
+    "track": [5],
+    "ai_driver": [5],
+    "session_type": [5],
+    "laps": [0, 101, "x", 1.5],
+    "extra_parameters": [["bogus"], ["front_clift", "front_clift"], "notalist"],
     "design.replicates": [0, 11, "x", 1.5],
     "design.method": ["bogus", 4],
     "design.seed": [-1, "s"],
-    "simulator.latency_seconds": [-0.5, 6, "slow"],
+    "design.run_budget": [0, "x"],
     "simulator.max_retries": [-1, 6, "many"],
-    "simulator.fault_rate": [1.5, -0.1],
-    "factors.front_wing.low": ["abc", None],
-    "factors.rear_wing.enabled": ["maybe"],
 }
 
 
@@ -49,11 +53,6 @@ def _set(body: dict, path: str, value) -> None:
 def invalid_bodies(draw):
     paths = draw(st.lists(st.sampled_from(sorted(INVALID)), min_size=1, max_size=5, unique=True))
     body = copy.deepcopy(VALID)
-    # a factors.* entry needs a complete factor object for the other sub-fields to be valid
-    for path in paths:
-        if path.startswith("factors."):
-            _, fname, _ = path.split(".")
-            body.setdefault("factors", {}).setdefault(fname, {"enabled": True, "low": 10, "high": 40})
     for path in paths:
         _set(body, path, draw(st.sampled_from(INVALID[path])))
     return body, paths
@@ -77,7 +76,10 @@ def test_invalid_experiment_requests_name_every_invalid_field(api, case):
     r = api.post("/api/experiments", json=body)
 
     assert r.status_code == 422, r.text
-    fields = {d["field"] for d in r.json()["detail"]}
+    detail = r.json()["detail"]
+    fields = {d["field"] for d in detail}
+    msgs = " | ".join(d["message"] for d in detail)
     for path in paths:
-        assert path in fields, f"{path} not named in {sorted(fields)}"
+        # session-option failures are reported by the model validator under "request", naming the option in the message
+        assert path in fields or path in msgs, f"{path} not named in {sorted(fields)}: {msgs[:200]}"
     assert api.get("/api/experiments").json() == before

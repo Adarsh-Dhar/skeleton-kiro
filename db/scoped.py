@@ -124,3 +124,21 @@ class ScopedExperimentRepository(SQLiteExperimentRepository):
         exists = super().has_experiment(spec.experiment_id)  # SDK-level check, ignoring ownership
         self.claim(spec.experiment_id, exists_in_sdk=exists)
         super().save_experiment(spec, status)
+
+    # ---------------------------------------------------------------- delete
+    # Child tables first; every per-experiment row is keyed by experiment_id (jobs/state_log included).
+    _DELETE_TABLES = (
+        "jobs", "state_log", "reports", "recommendations", "analyses",
+        "processed_measurements", "measurements", "runs", "plans", "experiments",
+    )
+
+    def delete_experiment(self, experiment_id: str, adapter_name: str | None = None) -> None:
+        """Permanently remove ``experiment_id`` and every row it owns. The caller must have verified ownership."""
+        self._require(experiment_id)
+        with immediate_transaction(self.db_engine) as c:
+            c.execute(text("DELETE FROM app_experiment_owner WHERE experiment_id=:i"), {"i": experiment_id})
+            for table in self._DELETE_TABLES:
+                c.execute(text(f"DELETE FROM {table} WHERE experiment_id=:i"), {"i": experiment_id})
+            if adapter_name:
+                c.execute(text("DELETE FROM adapters WHERE name=:a"), {"a": adapter_name})
+        self._owned.discard(experiment_id)

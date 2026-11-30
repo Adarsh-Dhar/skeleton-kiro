@@ -59,14 +59,17 @@ def test_creates_speed_dreams_spec_with_mapped_factors(lab):
     assert isinstance(lab.registry.get(spec.adapter_name), SpeedDreamsAdapter)
 
 
-def test_synthetic_spec_unchanged(lab):
-    spec = lab.build_spec(ExperimentRequest(name="syn"), "f1-syn")
-    assert mode_of(spec) == "synthetic" and spec.metadata["synthetic"] is True and {f.name for f in spec.factors} >= {"front_wing", "rear_wing"}
+def test_synthetic_mode_is_rejected(lab):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        ExperimentRequest(name="syn", mode="synthetic")
+    with pytest.raises(ValueError, match="only simulation source"):
+        lab.build_spec(ExperimentRequest.model_construct(name="syn", mode="synthetic"), "f1-syn")
 
 
 def test_measurement_definitions_offer_only_derivable_metrics():
-    assert [(m.metric, m.required) for m in measurement_definitions("speed_dreams")] == [("lap_time", True), ("top_speed", False)]
-    assert "tyre_degradation" in {m.metric for m in measurement_definitions()}
+    assert [(m.metric, m.required) for m in measurement_definitions()] == [("lap_time", True), ("top_speed", False)]
 
 
 def test_run_budget_range_and_estimate():

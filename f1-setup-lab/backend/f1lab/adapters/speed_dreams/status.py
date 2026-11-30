@@ -70,6 +70,18 @@ def _subdirs(path: Path) -> list[str]:
         return []
 
 
+def driver_module_dir(data: Path) -> Path | None:
+    """The directory holding the compiled robot modules for a data directory.
+
+    A data directory sits at ``<prefix>/share/games/speed-dreams-2`` while the modules sit at
+    ``<prefix>/lib/games/speed-dreams-2/drivers/<module>/<module>.so`` (the Flatpak layout). Some
+    ``drivers/`` subdirectories are data only — personas or templates with no ``.so`` — and the
+    simulator can never instantiate them ("No competitor in this race"). Returns ``None`` when the
+    module directory cannot be located, in which case callers keep the unfiltered listing."""
+    candidate = data.parent.parent.parent / "lib" / "games" / "speed-dreams-2" / "drivers"
+    return candidate if candidate.is_dir() else None
+
+
 class SimulatorStatusProbe:
     """Read-only probe; never starts a Speed Dreams session (Requirement 9.9)."""
 
@@ -168,9 +180,23 @@ class SimulatorStatusProbe:
         if data is None:
             return failure(REASON_DATA_DIR, version, exe)
 
-        cars = _subdirs(data / "cars" / "models")
+        # The simulator ignores a car directory without its <car>/<car>.xml Setup_File
+        # (GfCars::list); the selector lists only cars the simulator would accept.
+        models = data / "cars" / "models"
+        cars = sorted(d for d in _subdirs(models) if (models / d / f"{d}.xml").is_file())
         tracks = sorted(t for cat in _subdirs(data / "tracks") for t in _subdirs(data / "tracks" / cat))
-        drivers = [d for d in _subdirs(data / "drivers") if d != "human" and (data / "drivers" / d / f"{d}.xml").is_file()]
+        # Robot modules are the drivers/ subdirectories except the human player and the
+        # network driver, which cannot compete in a solo session. When the compiled-module
+        # directory is visible, data-only entries (no <module>.so, e.g. 'urbanski') are
+        # excluded: the simulator cannot instantiate them. Robot rosters
+        # (<module>/<module>.xml) are generated per localdir at runtime, so they are not
+        # required to exist in the data directory.
+        modules = driver_module_dir(data)
+        drivers = [
+            d for d in _subdirs(data / "drivers")
+            if d not in ("human", "networkhuman")
+            and (modules is None or (modules / d / f"{d}.so").is_file())
+        ]
         if time.monotonic() - started > timeout_s:
             return self._timed_out(attempted_at, configured)
         status = SimulatorStatus(True, version, exe, attempted_at, None, cars, tracks, drivers)

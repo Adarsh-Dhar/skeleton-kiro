@@ -16,8 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from f1lab.provenance import NOTICES
-
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 SCRIPTS = ["charts.js", "setup_lab.js", "app.js"]
 
@@ -106,10 +104,13 @@ pw = pytest.importorskip("playwright.sync_api")
 def stack(tmp_path_factory):
     import uvicorn
 
+    from conftest import SD_SESSION, make_sd_lab
     from f1lab.api.app import create_app
 
     root = tmp_path_factory.mktemp("setup-lab-ui")
-    app = create_app(str(root / "trialforge.db"))
+    # a fake Speed Dreams installation so experiments can actually be created through the API
+    lab = make_sd_lab(root, str(root / "trialforge.db"))
+    app = create_app(str(root / "trialforge.db"), lab_factory=lambda: lab)
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
@@ -163,24 +164,6 @@ def test_each_nav_entry_renders_its_view_within_one_second(page):
         assert time.perf_counter() - t0 < 1.0, key
         assert "on" in page.get_attribute(f"#nav a[data-nav={key}]", "class").split()
     assert page.errors == []
-
-
-def _in_viewport(page, sel):
-    box = page.locator(sel).bounding_box()
-    vh = page.viewport_size["height"]
-    return box is not None and box["height"] > 0 and box["y"] >= 0 and box["y"] + box["height"] <= vh
-
-
-@pytest.mark.browser
-@pytest.mark.parametrize(("hash_", "mode", "title"), [
-    ("#/dashboard", "synthetic", "Dashboard"), ("#/experiments", "synthetic", "Experiments"), ("#/new", "synthetic", "Create experiment")])
-def test_simulator_notices_are_unchanged_and_in_the_viewport(page, hash_, mode, title):
-    page.goto(page.base + "/" + hash_)
-    _heading_shown(page, title)
-    assert page.text_content("#banner") == NOTICES[mode]
-    assert _in_viewport(page, "#banner")
-    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-    assert _in_viewport(page, "#banner")  # the notice stays in the fixed header
 
 
 @pytest.mark.browser
@@ -237,7 +220,6 @@ def test_experiments_page_shows_empty_state_and_create_button_opens_the_form(pag
     assert page.locator("#f").count() == 1 and page.locator("#view a:has-text('Back to experiments')").count() == 1
     assert "on" in page.get_attribute("#nav a[data-nav=experiments]", "class").split()
     assert page.locator("#nav a.on").count() == 1
-    assert page.inner_text("#banner") == NOTICES["synthetic"]
     page.unroute("**/api/experiments")
     page.click("#view a:has-text('Back to experiments')")
     _heading_shown(page, "Experiments")
@@ -246,15 +228,17 @@ def test_experiments_page_shows_empty_state_and_create_button_opens_the_form(pag
 def test_experiments_page_lists_api_created_experiments_filters_and_opens_rows(page):
     import urllib.request
     ids = {}
+    from conftest import SD_SESSION
     for name in ("Alpha listing exp", "Bravo listing exp"):
-        req = urllib.request.Request(page.base + "/api/experiments", data=json.dumps({"name": name}).encode(), headers={"content-type": "application/json"}, method="POST")
+        body = {**SD_SESSION, "name": name, "design": {"method": "ofat", "replicates": 1, "run_budget": 40}}
+        req = urllib.request.Request(page.base + "/api/experiments", data=json.dumps(body).encode(), headers={"content-type": "application/json"}, method="POST")
         ids[name] = json.load(urllib.request.urlopen(req))["id"]
     page.goto(page.base + "/#/experiments")
     _heading_shown(page, "Experiments")
     page.wait_for_selector("#xlist tr[data-id]")
     for name, i in ids.items():
         assert page.locator(f"#xlist tr[data-id='{i}']").inner_text().startswith(name)
-    assert [h.text_content() for h in page.locator("#xlist th").all()][:4] == ["Experiment", "Source", "Status", "Progress"]
+    assert [h.text_content() for h in page.locator("#xlist th").all()][:4] == ["Experiment", "Status", "Progress", "Design"]
     page.fill("#xq", "bravo")
     assert page.locator("#xlist tr[data-id]").count() == 1
     page.fill("#xq", "zzz-no-match")

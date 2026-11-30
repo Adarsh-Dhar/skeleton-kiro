@@ -1,0 +1,18 @@
+# Keep the F1 SETUP LAB image build context small (context = repository root).
+.git
+.kiro
+.run
+node_modules
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.hypothesis
+data
+proof-of-run
+build
+trialforge_db.egg-info
+f1-setup-lab/test-results
+wattwise-lab
+tests

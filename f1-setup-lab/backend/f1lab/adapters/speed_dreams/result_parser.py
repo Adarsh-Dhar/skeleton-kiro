@@ -1,4 +1,4 @@
-"""Parse a Speed Dreams result file into raw per-lap and per-run values.
+"""Parse a result file into raw per-lap and per-run values.
 
 Input: ``<run_dir>/localdir/results/<session>/results-<date>-<time>.xml`` (the newest file by name when
 several exist), shaped like the captured fixture ``result_practice_jarama_3laps.xml``::
@@ -128,13 +128,13 @@ def parse_result(run_dir: Path) -> ParsedResult:
     """Parse the result file of ``run_dir``; raise ``AdapterError`` naming the path or the first error."""
     path = find_result_file(run_dir)
     if path is None:
-        raise AdapterError(f"Speed Dreams result file not found, expected {expected_result_path(run_dir)}")
+        raise AdapterError(f"result file not found, expected {expected_result_path(run_dir)}")
     try:
         root = ET.parse(path).getroot()
     except (ET.ParseError, OSError, UnicodeDecodeError) as exc:
-        raise AdapterError(f"Speed Dreams result file {path} cannot be parsed: {exc}") from exc
+        raise AdapterError(f"result file {path} cannot be parsed: {exc}") from exc
     if root.tag != "params":
-        raise AdapterError(f"Speed Dreams result file {path} cannot be parsed: root element is not 'params'")
+        raise AdapterError(f"result file {path} cannot be parsed: root element is not 'params'")
 
     track = next(
         (
@@ -145,18 +145,18 @@ def parse_result(run_dir: Path) -> ParsedResult:
         None,
     )
     if track is None:
-        raise AdapterError(f"Speed Dreams result file {path} cannot be parsed: no '<track>/Results' section")
+        raise AdapterError(f"result file {path} cannot be parsed: no '<track>/Results' section")
     results = _sub(track, "Results")
     session = next((s for s in results.findall("section") if _lap_sections(s)), None)
     if session is None:
-        raise AdapterError(f"Speed Dreams result file {path} has no completed lap under Results/<session>/<lap>")
+        raise AdapterError(f"result file {path} has no completed lap under Results/<session>/<lap>")
 
     laps: list[ParsedLap] = []
     for number, sec in _lap_sections(session):
         time_s = _number(_attr(sec, "attnum", "time"))
         if time_s is None or time_s <= 0:
             raise AdapterError(
-                f"Speed Dreams result file {path}: metric lap_time of lap {number} is not a finite number "
+                f"result file {path}: metric lap_time of lap {number} is not a finite number "
                 f"greater than 0 (value {_attr(sec, 'attnum', 'time')!r})"
             )
         damages = _number(_attr(sec, "attnum", "damages"))

@@ -10,6 +10,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from sqlalchemy import text
 
+from conftest import SD_SESSION, make_sd_lab
 from db import create_db_engine
 from f1lab.api.app import create_app
 
@@ -27,8 +28,10 @@ orphan_owners = st.lists(st.sampled_from([F1, WW]), min_size=0, max_size=3)
 def test_experiment_listing_returns_only_f1_owned(owners, orphans):
     with tempfile.TemporaryDirectory() as tmp:
         db = str(Path(tmp) / "trialforge.db")
-        with TestClient(create_app(db)) as client:
-            body = {"name": "scoped", "hypothesis": "h", "design": {"replicates": 1}, "simulator": {"latency_seconds": 0.0}}
+        lab = make_sd_lab(Path(tmp), db)
+        with TestClient(create_app(db, lab_factory=lambda: lab)) as client:
+            body = {**SD_SESSION, "name": "scoped", "hypothesis": "h",
+                    "design": {"method": "ofat", "replicates": 1, "run_budget": 40}}
             ids = []
             for n in range(len(owners)):
                 r = client.post("/api/experiments", json={**body, "experiment_id": f"exp-{n:03d}"})

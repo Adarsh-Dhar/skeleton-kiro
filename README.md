@@ -35,6 +35,8 @@ pnpm run stop                  # stop both, from another terminal
 pnpm run status                # which of them is running
 pnpm run start-f1              # F1 SETUP LAB only,  http://127.0.0.1:8001     F1_PORT to change
 pnpm run start-wattwise        # WATTWISE LAB only,  http://127.0.0.1:8002     WATTWISE_PORT to change
+pnpm run start-f1-docker       # F1 SETUP LAB in Docker with Speed Dreams (macOS/Windows; first run installs the simulator)
+pnpm run start-all-docker      # F1 (Docker) + WATTWISE (native) together
 ```
 
 `pnpm` (or `npm run <name>`) only runs the shell scripts listed in the root `package.json`; there is nothing to install. The same

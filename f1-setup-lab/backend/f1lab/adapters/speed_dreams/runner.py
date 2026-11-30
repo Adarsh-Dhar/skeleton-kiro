@@ -46,6 +46,10 @@ MIN_TIMEOUT_S = 10.0
 MAX_TIMEOUT_S = 3600.0
 GRACE_S = 10.0  # graceful stop, then kill the process group
 SHUTDOWN_REAP_S = 3.0  # time allowed to reap after the final SIGKILL (10 + 3 < 15 s)
+NON_ROBOT_MODULES = frozenset({"human", "networkhuman"})  # cannot compete in a solo session
+WARMUP_ATTEMPTS = 5  # roster generation is flaky (~4 of 9 fresh localdirs stay empty, Discovery 3.3);
+                    # an empty roster file blocks regeneration, so it is deleted before each retry
+WARMUP_TIMEOUT_S = 90.0
 
 # Values measured in the captured baseline run (car sc-cavallo-360, track jarama, simplix robot).
 _BASE_LAP_TIMES = (108.884, 104.552, 104.538)
@@ -78,7 +82,7 @@ class RunOutcome:
 
 @runtime_checkable
 class Runner(Protocol):
-    async def start(self, run_dir: Path, raceman: str, timeout_s: float) -> RunHandle: ...
+    async def start(self, run_dir: Path, raceman: str, timeout_s: float, car: str | None = None) -> RunHandle: ...
 
     async def wait(self, handle: RunHandle) -> RunOutcome: ...
 
@@ -151,7 +155,7 @@ class FakeRunner:
         self._stop: dict[int, asyncio.Event] = {}
         self._killed: dict[int, bool] = {}
 
-    async def start(self, run_dir: Path, raceman: str, timeout_s: float) -> RunHandle:
+    async def start(self, run_dir: Path, raceman: str, timeout_s: float, car: str | None = None) -> RunHandle:
         run_dir = Path(run_dir)
         run_dir.mkdir(parents=True, exist_ok=True)
         self._counter += 1
@@ -159,7 +163,7 @@ class FakeRunner:
         self._stop[handle.run_token] = asyncio.Event()
         self._killed[handle.run_token] = False
         (run_dir / "stdout.log").write_text(
-            f"00:00:00.000 Default  Info    Fake Speed Dreams session '{raceman}' started\n", encoding="utf-8"
+            f"00:00:00.000 Default  Info    Fake session '{raceman}' started\n", encoding="utf-8"
         )
         (run_dir / "stderr.log").write_text("", encoding="utf-8")
         self.started.append(handle)
@@ -193,7 +197,7 @@ class FakeRunner:
         out_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y-%m-%d-%H-%M")
         (out_dir / f"results-{stamp}.xml").write_text(self._result_xml(laps), encoding="utf-8")
-        self._append(stdout, "Exiting normally from Speed Dreams.\n")
+        self._append(stdout, "Exiting normally.\n")
         return RunOutcome(self.exit_code, duration, stdout, stderr)
 
     async def cancel(self, handle: RunHandle) -> None:
@@ -278,12 +282,14 @@ class RealRunner:
         executable: str | os.PathLike[str] | None = None,
         *,
         datadir: str | os.PathLike[str] | None = None,
+        template_dir: str | os.PathLike[str] | None = None,
         grace_s: float = GRACE_S,
         min_timeout_s: float = MIN_TIMEOUT_S,
         max_timeout_s: float = MAX_TIMEOUT_S,
     ) -> None:
         self.executable = str(executable) if executable else ""
         self.datadir = Path(datadir) if datadir else None
+        self.template_dir = Path(template_dir) if template_dir else None
         self.grace_s = grace_s
         self.min_timeout_s = min_timeout_s
         self.max_timeout_s = max_timeout_s
@@ -296,7 +302,7 @@ class RealRunner:
         return env if env.strip() else self.executable
 
     def resolve_executable(self) -> str:
-        """Return the executable to run, or raise ``AdapterError`` 'Speed Dreams is not installed: <path>'."""
+        """Return the executable to run, or raise ``AdapterError`` 'engine is not installed: <path>'."""
         configured = self.configured_path()
         found = None
         if configured:
@@ -305,7 +311,7 @@ class RealRunner:
             else:
                 found = shutil.which(configured)
         if found is None:
-            raise AdapterError(f"Speed Dreams is not installed: {configured or '(no path configured)'}")
+            raise AdapterError(f"engine is not installed: {configured or '(no path configured)'}")
         return found
 
     def command(self, exe: str, run_dir: Path, raceman: str) -> list[str]:
@@ -316,8 +322,243 @@ class RealRunner:
             cmd += ["-dd", str(datadir)]
         return cmd
 
+    # -- robot driver preparation ---------------------------------------------------------
+    # A robot's name is generated per localdir (<localdir>/drivers/<module>/<module>.xml,
+    # "Robots/index/<idx>") and the session config needs it as "driver name"; the stock
+    # value ("Player") makes the session fail with "Driver not found". A fresh localdir
+    # only gets the roster after warm-up launches at the default trace level (with -tl 3
+    # it stays empty, Discovery 2.6), so start() warms the localdir and patches the name.
+    @staticmethod
+    def _session_config(run_dir: Path, raceman: str) -> Path:
+        name = Path(raceman).name
+        return run_dir / "localdir" / "config" / "raceman" / (name if name.endswith(".xml") else f"{name}.xml")
+
+    @staticmethod
+    def _att(section: ET.Element, tag: str, name: str) -> str | None:
+        for el in section.findall(tag):
+            if el.get("name") == name:
+                return el.get("val")
+        return None
+
+    @staticmethod
+    def _robot_needs(root: ET.Element) -> list[dict[str, str | None]]:
+        """Driver entries whose module is a robot: {"section", "module", "idx"}."""
+        needs: list[dict[str, str | None]] = []
+        for dsec in root.iter("section"):
+            if dsec.get("name") != "Drivers":
+                continue
+            for drv in dsec.findall("section"):
+                module = RealRunner._att(drv, "attstr", "module")
+                if not module or module in NON_ROBOT_MODULES:
+                    continue
+                needs.append({"section": drv.get("name"), "module": module,
+                              "idx": RealRunner._att(drv, "attnum", "idx") or "0"})
+        return needs
+
+    @staticmethod
+    def _roster_name_in(path: Path, idx: str) -> str | None:
+        try:
+            root = ET.parse(path).getroot()
+        except (OSError, ET.ParseError):
+            return None
+        for robots in root.iter("section"):
+            if robots.get("name") != "Robots":
+                continue
+            for index in robots.findall("section"):
+                if index.get("name") != "index":
+                    continue
+                for cand in index.findall("section"):
+                    if cand.get("name") == idx:
+                        name = RealRunner._att(cand, "attstr", "name")
+                        if name:
+                            return name
+        return None
+
+    def _roster_name(self, localdir: Path, module: str, idx: str) -> str | None:
+        return self._roster_name_in(localdir / "drivers" / module / f"{module}.xml", idx)
+
+    def _template_driver_dir(self, module: str, idx: str) -> Path | None:
+        """A known-good ``drivers/<module>/`` tree (roster plus per-robot files) captured
+        from an earlier warm-up, if any. Driver resolution needs the whole tree, not only
+        the roster xml."""
+        if self.template_dir is None:
+            return None
+        path = self.template_dir / module
+        roster = path / f"{module}.xml"
+        return path if roster.is_file() and self._roster_name_in(roster, idx) is not None else None
+
+    def _install_driver_tree(self, localdir: Path, module: str, idx: str) -> bool:
+        """Replace the run's ``drivers/<module>/`` with the template tree after warm-up.
+        Seeding before the first launch does not work: the simulator regenerates the
+        roster on a localdir's first launch and discards what was put there."""
+        template = self._template_driver_dir(module, idx)
+        if template is None:
+            return False
+        dst = localdir / "drivers" / module
+        try:
+            if dst.exists():
+                shutil.rmtree(dst)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(template, dst)
+        except OSError:
+            return False
+        return True
+
+    def _save_driver_tree_template(self, localdir: Path, module: str, idx: str) -> None:
+        if self.template_dir is None:
+            return
+        src = localdir / "drivers" / module
+        if not src.is_dir() or self._roster_name(localdir, module, idx) is None:
+            return
+        try:
+            self.template_dir.mkdir(parents=True, exist_ok=True)
+            dst = self.template_dir / module
+            if dst.exists():
+                return  # keep the first captured roster: it is the pinned driver for all later runs
+            shutil.copytree(src, dst)
+        except OSError:
+            pass
+
+    async def _warm_up(self, exe: str, run_dir: Path, raceman: str, attempt: int) -> None:
+        """One launch without ``-tl`` (the robot roster is only generated at the default
+        trace level). The session itself may fail; the roster is the point."""
+        localdir = run_dir / "localdir"
+        cmd = [exe, "-lc", str(localdir), "-s", raceman, "-x", "-ts", "stdout"]
+        private = run_dir / "datadir"
+        datadir = private if private.is_dir() else self.datadir
+        if datadir is not None:
+            cmd += ["-dd", str(datadir)]
+        try:
+            with (run_dir / f"warmup-{attempt}.log").open("wb") as out, \
+                    (run_dir / f"warmup-{attempt}.err").open("wb") as err:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd, stdin=asyncio.subprocess.DEVNULL, stdout=out, stderr=err,
+                    cwd=run_dir, start_new_session=True,
+                )
+        except OSError:
+            return
+        try:
+            await asyncio.wait_for(asyncio.shield(proc.wait()), timeout=WARMUP_TIMEOUT_S)
+        except TimeoutError:
+            self._signal(_Live(proc=proc, pgid=proc.pid), signal.SIGKILL)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(asyncio.shield(proc.wait()), timeout=SHUTDOWN_REAP_S)
+
+    async def _prepare_robot_drivers(self, exe: str, run_dir: Path, raceman: str, car: str | None = None) -> None:
+        cfg = self._session_config(run_dir, raceman)
+        try:
+            root = ET.parse(cfg).getroot()
+        except (OSError, ET.ParseError):
+            return  # no session config (e.g. tests): nothing to prepare
+        needs = self._robot_needs(root)
+        if not needs:
+            return
+        localdir = run_dir / "localdir"
+        for attempt in range(1, WARMUP_ATTEMPTS + 1):
+            pending = [n for n in needs if self._roster_name(localdir, str(n["module"]), str(n["idx"])) is None]
+            if not pending:
+                break
+            for n in pending:  # an empty roster file is never regenerated: remove it first
+                with contextlib.suppress(OSError):
+                    (localdir / "drivers" / str(n["module"]) / f"{n['module']}.xml").unlink()
+            await self._warm_up(exe, run_dir, raceman, attempt)
+            for n in needs:  # keep the first good driver tree per module for later runs
+                self._save_driver_tree_template(localdir, str(n["module"]), str(n["idx"]))
+        # Pin the driver persona: every warm-up generates a fresh random robot roster, so install
+        # the roster captured from an earlier run over it. All runs — and all retries of a run —
+        # then use the same driver, making sessions comparable. Without a template the generated
+        # roster stands; if generation stayed empty the real run reports the failure itself. The
+        # real launch is the localdir's second launch, which does not regenerate the roster.
+        for n in needs:
+            module, idx = str(n["module"]), str(n["idx"])
+            if self._template_driver_dir(module, idx) is not None:
+                self._install_driver_tree(localdir, module, idx)
+        # The roster assigns each robot index a car ("car name"); without pinning it the session
+        # drives whatever car the random roster picked, not the experiment's car. Rewrite it.
+        if car:
+            for n in needs:
+                self._pin_roster_car(localdir, str(n["module"]), str(n["idx"]), car)
+        # The warm-up launches can rewrite the session config (Speed Dreams drops a driver
+        # entry it could not resolve), so re-read it and set every resolved robot name.
+        try:
+            tree = ET.parse(cfg)
+        except (OSError, ET.ParseError):
+            return
+        root = tree.getroot()
+        drivers_el = next((s for s in root.iter("section") if s.get("name") == "Drivers"), None)
+        if drivers_el is None:
+            return
+        resolved = False
+        for need in needs:
+            name = self._roster_name(localdir, str(need["module"]), str(need["idx"]))
+            if name is None:
+                continue  # roster never generated: the real run reports the failure
+            drv = next((s for s in drivers_el.findall("section") if s.get("name") == need["section"]), None)
+            if drv is None:
+                drv = ET.SubElement(drivers_el, "section", {"name": str(need["section"])})
+            for tag, attr, val in (("attstr", "driver name", name), ("attstr", "module", str(need["module"])),
+                                   ("attnum", "idx", str(need["idx"]))):
+                el = next((e for e in drv.findall(tag) if e.get("name") == attr), None)
+                if el is None:
+                    ET.SubElement(drv, tag, {"name": attr, "val": val})
+                else:
+                    el.set("val", val)
+            resolved = True
+        if resolved:
+            body = ET.tostring(root, encoding="unicode")
+            cfg.write_text(
+                '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE params SYSTEM "params.dtd">\n' + body + "\n",
+                encoding="utf-8",
+            )
+
+    @staticmethod
+    def _write_params_xml(path: Path, root: ET.Element) -> None:
+        body = ET.tostring(root, encoding="unicode")
+        path.write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE params SYSTEM "params.dtd">\n' + body + "\n",
+            encoding="utf-8",
+        )
+
+    @staticmethod
+    def _set_car_name(root: ET.Element, car: str) -> bool:
+        """Set every ``car name`` attstr in the tree; True when at least one was found."""
+        found = False
+        for el in root.iter("attstr"):
+            if el.get("name") == "car name":
+                el.set("val", car)
+                found = True
+        return found
+
+    @classmethod
+    def _pin_roster_car(cls, localdir: Path, module: str, idx: str, car: str) -> None:
+        """Pin the experiment's car on robot ``idx``: the roster xml AND the per-index
+        ``driver.xml`` both carry a ``car name`` and the session uses the latter."""
+        roster = localdir / "drivers" / module / f"{module}.xml"
+        try:
+            root = ET.parse(roster).getroot()
+        except (OSError, ET.ParseError):
+            root = None
+        if root is not None:
+            for robots in root.iter("section"):
+                if robots.get("name") != "Robots":
+                    continue
+                for index in robots.findall("section"):
+                    if index.get("name") != "index":
+                        continue
+                    for cand in index.findall("section"):
+                        if cand.get("name") == idx and cls._set_car_name(cand, car):
+                            cls._write_params_xml(roster, root)
+                            break
+        driver = localdir / "drivers" / module / idx / "driver.xml"
+        try:
+            droot = ET.parse(driver).getroot()
+        except (OSError, ET.ParseError):
+            return
+        if cls._set_car_name(droot, car):
+            cls._write_params_xml(driver, droot)
+
     # -- Runner protocol -------------------------------------------------------------------
-    async def start(self, run_dir: Path, raceman: str, timeout_s: float) -> RunHandle:
+    async def start(self, run_dir: Path, raceman: str, timeout_s: float, car: str | None = None) -> RunHandle:
         if isinstance(timeout_s, bool) or not (self.min_timeout_s <= timeout_s <= self.max_timeout_s):
             raise AdapterError(
                 f"run timeout {timeout_s} s is outside the allowed range {self.min_timeout_s:g} to "
@@ -326,6 +567,7 @@ class RealRunner:
         exe = self.resolve_executable()
         run_dir = Path(run_dir)
         (run_dir / "localdir").mkdir(parents=True, exist_ok=True)
+        await self._prepare_robot_drivers(exe, run_dir, raceman, car)
         cmd = self.command(exe, run_dir, raceman)
         try:
             with (run_dir / "stdout.log").open("wb") as out, (run_dir / "stderr.log").open("wb") as err:
@@ -334,9 +576,9 @@ class RealRunner:
                     cwd=run_dir, start_new_session=True,
                 )
         except (FileNotFoundError, PermissionError, NotADirectoryError) as exc:
-            raise AdapterError(f"Speed Dreams is not installed: {self.configured_path() or exe} ({exc})") from exc
+            raise AdapterError(f"engine is not installed: {self.configured_path() or exe} ({exc})") from exc
         except OSError as exc:
-            raise AdapterError(f"Speed Dreams could not be started: {exe} ({exc})") from exc
+            raise AdapterError(f"engine could not be started: {exe} ({exc})") from exc
         self._counter += 1
         handle = RunHandle(run_dir=run_dir, raceman=raceman, timeout_s=timeout_s, run_token=self._counter)
         self._live[handle.run_token] = _Live(proc=proc, pgid=proc.pid)  # new session: pgid == pid
