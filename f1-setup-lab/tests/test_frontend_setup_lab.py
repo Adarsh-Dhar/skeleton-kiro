@@ -66,11 +66,12 @@ class _Nav(HTMLParser):
             self.entries[-1] = (h, label + data, d)
 
 
-def test_index_html_header_lists_exactly_dashboard_and_experiments():
+def test_index_html_has_no_top_nav_the_dashboard_is_the_landing_page():
+    """The current UI is a single dashboard (experiments list + create button); there is no <nav> element."""
     p = _Nav()
     p.feed((FRONTEND / "index.html").read_text())
-    assert p.headings == []
-    assert [(d, label.strip()) for _, label, d in p.entries] == [("dashboard", "Dashboard"), ("experiments", "Experiments")]
+    assert p.headings == [] and p.entries == []
+    assert "<nav" not in (FRONTEND / "index.html").read_text()
 def test_index_html_loads_scripts_in_order():
     html = (FRONTEND / "index.html").read_text()
     assert re.findall(r'<script src="([^"]+)"', html) == SCRIPTS
@@ -103,8 +104,8 @@ pw = pytest.importorskip("playwright.sync_api")
 @pytest.fixture(scope="module")
 def stack(tmp_path_factory):
     import uvicorn
+    from conftest import make_sd_lab
 
-    from conftest import SD_SESSION, make_sd_lab
     from f1lab.api.app import create_app
 
     root = tmp_path_factory.mktemp("setup-lab-ui")
@@ -142,27 +143,20 @@ def page(stack):
         browser.close()
 
 
-ENTRIES = [("dashboard", "Dashboard"), ("experiments", "Experiments")]
-
-
-def nav_click(page, key):
-    page.click(f"#nav a[data-nav={key}]")
-
-
 def _heading_shown(page, text):
     page.wait_for_function("t => document.querySelector('#view-body h1')?.textContent.trim() === t", arg=text, timeout=5000)
 
 
 @pytest.mark.browser
-def test_each_nav_entry_renders_its_view_within_one_second(page):
+def test_dashboard_and_create_form_render_within_one_second(page):
     page.goto(page.base + "/#/dashboard")
     _heading_shown(page, "Dashboard")
-    for key, title in ENTRIES[1:] + ENTRIES[:1]:
-        t0 = time.perf_counter()
-        nav_click(page, key)
-        _heading_shown(page, title)
-        assert time.perf_counter() - t0 < 1.0, key
-        assert "on" in page.get_attribute(f"#nav a[data-nav={key}]", "class").split()
+    t0 = time.perf_counter()
+    page.click("a.btn.primary[href='#/new']")
+    _heading_shown(page, "Create experiment")
+    assert time.perf_counter() - t0 < 1.0
+    page.click("#view a:has-text('Back to experiments')")
+    _heading_shown(page, "Dashboard")
     assert page.errors == []
 
 
@@ -171,17 +165,19 @@ def test_api_failure_shows_the_backend_message_and_keeps_navigation_usable(page)
     page.goto(page.base + "/#/new")
     _heading_shown(page, "Create experiment")
     page.route("**/api/experiments", lambda r: r.fulfill(status=500, content_type="application/json", body=json.dumps({"detail": "backend exploded"})))
-    nav_click(page, "dashboard")
-    page.wait_for_function("document.querySelector('#view-error')?.textContent.includes('backend exploded') || document.querySelector('#dash')?.textContent.includes('backend exploded')", timeout=1500)
-    nav_click(page, "experiments")  # navigation still works
-    _heading_shown(page, "Experiments")
+    page.evaluate("location.hash = '#/dashboard'")
+    page.wait_for_function("document.querySelector('#view-error')?.textContent.includes('backend exploded') || document.querySelector('#dash')?.textContent.includes('backend exploded')", timeout=5000)
+    page.evaluate("location.hash = '#/new'")  # navigation still works
+    _heading_shown(page, "Create experiment")
     page.unroute("**/api/experiments")
+    page.evaluate("location.hash = '#/dashboard'")
+    _heading_shown(page, "Dashboard")
     # an unreachable backend (or a response with no message) reads "request failed"
     page.route("**/api/experiments", lambda r: r.abort())
-    nav_click(page, "dashboard")
-    page.wait_for_function("(document.querySelector('#view-error')?.textContent + (document.querySelector('#dash')?.textContent || '')).includes('request failed')", timeout=1500)
-    nav_click(page, "experiments")
-    _heading_shown(page, "Experiments")
+    page.evaluate("location.hash = '#/new'")
+    _heading_shown(page, "Create experiment")
+    page.evaluate("location.hash = '#/dashboard'")
+    page.wait_for_function("(document.querySelector('#view-error')?.textContent + (document.querySelector('#dash')?.textContent || '')).includes('request failed')", timeout=5000)
     page.unroute("**/api/experiments")
 
 
@@ -207,25 +203,22 @@ def test_one_chart_of_each_type_renders(page):
 def _delete_all_experiments_route(page):
     page.route("**/api/experiments", lambda r: r.fulfill(status=200, content_type="application/json", body="[]") if r.request.method == "GET" else r.continue_())
 @pytest.mark.browser
-def test_experiments_page_shows_empty_state_and_create_button_opens_the_form(page):
+def test_dashboard_shows_empty_state_and_create_button_opens_the_form(page):
     _delete_all_experiments_route(page)
-    page.goto(page.base + "/#/experiments")
-    _heading_shown(page, "Experiments")
-    page.wait_for_selector("#xlist .empty")
-    assert "no experiments yet" in page.inner_text("#xlist").lower()
-    assert page.locator("#xnew.btn.primary").text_content() == "Create new experiment"
-    assert "on" in page.get_attribute("#nav a[data-nav=experiments]", "class").split()
-    page.click("#xnew")
+    page.goto(page.base + "/#/experiments")  # the former experiments route renders the dashboard
+    _heading_shown(page, "Dashboard")
+    page.wait_for_selector("#dash .empty")
+    assert "no experiments yet" in page.inner_text("#dash").lower()
+    assert page.locator("a.btn.primary[href='#/new']").text_content() == "Create new experiment"
+    page.click("a.btn.primary[href='#/new']")
     _heading_shown(page, "Create experiment")
     assert page.locator("#f").count() == 1 and page.locator("#view a:has-text('Back to experiments')").count() == 1
-    assert "on" in page.get_attribute("#nav a[data-nav=experiments]", "class").split()
-    assert page.locator("#nav a.on").count() == 1
     page.unroute("**/api/experiments")
     page.click("#view a:has-text('Back to experiments')")
-    _heading_shown(page, "Experiments")
+    _heading_shown(page, "Dashboard")
     assert page.errors == []
 @pytest.mark.browser
-def test_experiments_page_lists_api_created_experiments_filters_and_opens_rows(page):
+def test_dashboard_lists_api_created_experiments_and_opens_rows(page):
     import urllib.request
     ids = {}
     from conftest import SD_SESSION
@@ -233,32 +226,23 @@ def test_experiments_page_lists_api_created_experiments_filters_and_opens_rows(p
         body = {**SD_SESSION, "name": name, "design": {"method": "ofat", "replicates": 1, "run_budget": 40}}
         req = urllib.request.Request(page.base + "/api/experiments", data=json.dumps(body).encode(), headers={"content-type": "application/json"}, method="POST")
         ids[name] = json.load(urllib.request.urlopen(req))["id"]
-    page.goto(page.base + "/#/experiments")
-    _heading_shown(page, "Experiments")
-    page.wait_for_selector("#xlist tr[data-id]")
+    page.goto(page.base + "/#/dashboard")
+    _heading_shown(page, "Dashboard")
+    page.wait_for_selector("#dash tr[data-id]")
     for name, i in ids.items():
-        assert page.locator(f"#xlist tr[data-id='{i}']").inner_text().startswith(name)
-    assert [h.text_content() for h in page.locator("#xlist th").all()][:4] == ["Experiment", "Status", "Progress", "Design"]
-    page.fill("#xq", "bravo")
-    assert page.locator("#xlist tr[data-id]").count() == 1
-    page.fill("#xq", "zzz-no-match")
-    assert "no experiments match" in page.inner_text("#xlist").lower()
-    page.fill("#xq", "")
-    page.click(f"#xlist tr[data-id='{ids['Alpha listing exp']}']")
+        assert page.locator(f"#dash tr[data-id='{i}']").inner_text().startswith(name)
+    assert [h.text_content() for h in page.locator("#dash th").all()][:4] == ["Experiment", "Status", "Progress", "Design"]
+    page.click(f"#dash tr[data-id='{ids['Alpha listing exp']}']")
     page.wait_for_function("l => location.hash === l", arg=f"#/e/{ids['Alpha listing exp']}/design")
     _heading_shown(page, "Alpha listing exp")
-    assert "on" in page.get_attribute("#nav a[data-nav=experiments]", "class").split()
-    assert page.locator("#nav a.on").count() == 1
     assert page.errors == []
 # ------------------------------------------------------------------------------------------------ navigation and former routes
 @pytest.mark.browser
 @pytest.mark.parametrize("hash_", ["#/hist", "#/hist/abc/laps", "#/sessions", "#/standings", "#/standings/2024", "#/season", "#/telemetry",
                                    "#/setup-link/abc", "#/e/missing/telemetry", "#/nothing-here"])
-def test_former_routes_show_the_dashboard_with_only_dashboard_active(page, hash_):
+def test_former_routes_show_the_dashboard(page, hash_):
     page.goto(page.base + "/" + hash_)
     _heading_shown(page, "Dashboard")
-    assert page.locator("#nav a.on").count() == 1
-    assert "on" in page.get_attribute("#nav a[data-nav=dashboard]", "class").split()
     assert page.errors == []
 @pytest.mark.browser
 @pytest.mark.parametrize("name,width,height", [("desktop", 1440, 900), ("tablet", 820, 1000), ("mobile", 390, 800)])

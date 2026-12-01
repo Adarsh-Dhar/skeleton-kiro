@@ -1,0 +1,20 @@
+# BuildKit picks this file up instead of the root .dockerignore when building
+# with `-f deploy/Dockerfile.wattwise`. Same exclusions as the root file, except
+# wattwise-lab must stay in the context for this image.
+.git
+.kiro
+.run
+node_modules
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.hypothesis
+data
+proof-of-run
+build
+trialforge_db.egg-info
+deploy
+f1-setup-lab
+tests

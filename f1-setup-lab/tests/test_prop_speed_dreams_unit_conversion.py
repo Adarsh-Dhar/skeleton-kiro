@@ -10,6 +10,7 @@ import math
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from trialforge import AdapterError
 
 from f1lab.adapters.speed_dreams.factor_mapping import (
     _UNIT_GROUPS,
@@ -18,7 +19,6 @@ from f1lab.adapters.speed_dreams.factor_mapping import (
     from_sim_unit,
     to_sim_unit,
 )
-from trialforge import AdapterError
 
 # Every (app unit, sim unit) pair the converter supports, including identity pairs.
 _PAIRS = [(a, b) for group in _UNIT_GROUPS for a in group for b in group]

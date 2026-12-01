@@ -10,6 +10,12 @@ Every experiment runs on one of two simulation sources, chosen when the experime
 Speed Dreams is **not Formula 1** and its cars and tracks are not F1 cars: its results describe the simulator's model
 only and are valid for that model alone.
 
+### Setup Engineering
+
+This workspace covers car-setup experiments: choosing factors and levels, running measured sessions, analysing
+responses and optimising toward an objective. It manages experiments only; it does not provide vehicle dynamics,
+telemetry prediction or any real-F1 data.
+
 ## Screens
 
 Dashboard (with a Speed Dreams status panel and a "Check again" button), Experiments (list and "Create new experiment"),
@@ -83,6 +89,12 @@ launches the installed executable and reads its result files.
 Every experiment, run, report and CSV export carries its source's label and notice. Optimiser proposals are model
 predictions; only measured runs are evidence.
 
+## SDK dependency
+
+F1 SETUP LAB is built on the TRIALFORGE SDK: it imports only the SDK's public top-level API from the installed
+`trialforge-core` wheel, never from the source tree. All experiment machinery — design, execution, measurement
+ingest, analysis, optimisation and reports — comes from the SDK; the app owns only its adapters, services and UI.
+
 ## Run it
 
 Requires Python 3.11+. The simplest way is the start script at the repository root (`scripts/start-f1.sh` or
@@ -121,5 +133,5 @@ suite runs only with `RUN_SPEEDDREAMS_TESTS=1` and an installed Speed Dreams (`t
 ## Limitations
 
 The synthetic model is an invented response surface. Speed Dreams is verified on Linux with v2.4.2; its measured
-per-run duration is small, so experiments are capped by the maximum experiment duration. Single-process server,
-SQLite storage, no authentication.
+per-run duration is small, so experiments are capped by the maximum experiment duration. FastF1 and any live F1
+telemetry feed are not supported. Single-process server, SQLite storage, no authentication.

@@ -13,8 +13,9 @@ import time
 from pathlib import Path
 
 import pytest
-from f1lab.adapters.speed_dreams.runner import ENV_BIN, RealRunner
 from trialforge import AdapterError
+
+from f1lab.adapters.speed_dreams.runner import ENV_BIN, RealRunner
 
 STUB = r"""#!/bin/sh
 # $1=-lc $2=<localdir> $3=-s $4=<mode>

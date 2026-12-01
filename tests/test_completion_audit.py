@@ -3,7 +3,6 @@ declared, it finds planted terms outside the allowlist, and the real repository 
 from __future__ import annotations
 
 import importlib.util
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +22,7 @@ def test_term_search_finds_a_planted_finding(tmp_path):
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "mod.py").write_text('x = "OpenF1"\n')
     found = [(rel, line, term) for path, rel in audit.iter_files(tmp_path) for line, term in
-             [(i, t) for i, l in enumerate(path.read_text().splitlines(), 1) for t in audit.AUDIT_TERMS if t.lower() in l.lower()]]
+             [(i, t) for i, line_text in enumerate(path.read_text().splitlines(), 1) for t in audit.AUDIT_TERMS if t.lower() in line_text.lower()]]
     assert found == [("pkg/mod.py", 1, "openf1")]
 
 

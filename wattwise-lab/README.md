@@ -21,7 +21,7 @@ it builds the SDK wheel if it is missing, creates `wattwise-lab/.venv`, installs
 ```bash
 cd wattwise-lab
 python -m venv .venv && . .venv/bin/activate
-pip install ../skeleton/dist/trialforge_core-0.2.1-py3-none-any.whl   # build: python -m build --wheel ../skeleton/packages/trialforge-core
+pip install ../skeleton/dist/trialforge_core-0.2.2-py3-none-any.whl   # build: python -m build --wheel ../skeleton/packages/trialforge-core
 pip install -e ..                  # the root database package (trialforge-db)
 pip install -e .
 wattwise-lab                       # or: python -m wattwise

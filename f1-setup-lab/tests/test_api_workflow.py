@@ -330,6 +330,7 @@ def test_experiments_survive_restart_and_reanalysis_is_identical(db_path, tmp_pa
 
 async def test_interrupted_runs_are_recovered_after_a_crash(db_path, tmp_path):
     from conftest import make_sd_lab
+
     from f1lab.api.schemas import ExperimentRequest
 
     runner = ScriptedRunner(delay_s=30.0)

@@ -106,7 +106,7 @@ def _all_dependency_strings() -> list[str]:
 def test_pyproject_declares_exactly_one_trialforge_core_dependency_with_the_range():
     deps = [d for d in _all_dependency_strings() if re.match(r"\s*trialforge[-_.]core\b", d, re.I)]
     assert len(deps) == 1, deps
-    assert re.sub(r"\s", "", deps[0].split("#")[0]) == "trialforge-core>=0.2.0,<0.3"
+    assert re.sub(r"\s", "", deps[0].split("#")[0]) == "trialforge-core>=0.2.2,<0.3"
 
 
 def test_pyproject_version_and_description():
@@ -130,7 +130,7 @@ def test_pyproject_ruff_has_no_e702_exemptions_left():
     for table in (lint.get("per-file-ignores", {}), ruff.get("per-file-ignores", {}), lint.get("extend-per-file-ignores", {})):
         assert not {pat for pat, rules in table.items() if "E702" in rules}
 # ----------------------------------------------------------------------------- restored routes with a stub lab (5.1, 5.2)
-ASYNC_METHODS = {"startup", "shutdown", "cancel", "analyse", "recommendation",
+ASYNC_METHODS = {"startup", "shutdown", "cancel", "analyse", "recommendation", "delete",
                  "optimise_suggest", "optimise_apply", "report", "report_html"}
 TEXT_METHODS = {"csv_export", "csv_notice", "report_html"}
 
@@ -167,6 +167,7 @@ REQUESTS = {  # (method, route template) -> (concrete url, json body)
                                                       "car": "c", "track": "t", "ai_driver": "a",
                                                       "session_type": "practice", "laps": 3}),
     ("GET", "/api/experiments/{exp_id}"): (EXP, None),
+    ("DELETE", "/api/experiments/{exp_id}"): (EXP, None),
     ("GET", "/api/experiments/{exp_id}/runs"): (f"{EXP}/runs", None),
     ("GET", "/api/experiments/{exp_id}/runs/{run_id}/diagnostics"): (f"{RUN}/diagnostics", None),
     ("POST", "/api/experiments/{exp_id}/execute"): (f"{EXP}/execute", None),

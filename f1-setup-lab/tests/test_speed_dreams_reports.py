@@ -9,13 +9,11 @@ from __future__ import annotations
 import csv
 import io
 import json
-from pathlib import Path
 
 import pytest
+from conftest import wait_done
 from fastapi.testclient import TestClient
 from test_speed_dreams_adapter_contract import AI, CAR, TRACK, make_datadir
-
-from conftest import wait_done
 
 from f1lab.adapters.speed_dreams.runner import FakeRunner
 from f1lab.api.app import create_app

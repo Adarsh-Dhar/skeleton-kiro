@@ -8,7 +8,8 @@ version = "3.0.0"
 description = "F1 SETUP LAB: Setup Engineering workspace with the racing simulator and a synthetic model, built on the TRIALFORGE SDK"
 requires-python = ">=3.11"
 dependencies = [
-  "trialforge-core>=0.2.0,<0.3",   # TRIALFORGE SDK (installed from the SDK wheel)
+  "trialforge-core>=0.2.2,<0.3",   # TRIALFORGE SDK (installed from the SDK wheel)
+  "trialforge-db>=0.1.0",           # root database package (imported as `db`; install from the repo root)
   "fastapi>=0.110",
   "uvicorn>=0.29",
   "sqlalchemy>=2",

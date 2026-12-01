@@ -310,7 +310,8 @@ class LabService:
             return {"low": lo, "high": hi, "unit": _SD_APP_UNITS[name], "sim_unit": ref.unit,
                     "label": SD_FACTOR_LABELS.get(name, name), "parameter": f"{ref.section}/{ref.attribute}"}  # fmt: skip
 
-        adjustable = lambda name, ref: from_sim_unit(ref.min, _SD_APP_UNITS[name], ref.unit) < from_sim_unit(ref.max, _SD_APP_UNITS[name], ref.unit)
+        def adjustable(name, ref):
+            return from_sim_unit(ref.min, _SD_APP_UNITS[name], ref.unit) < from_sim_unit(ref.max, _SD_APP_UNITS[name], ref.unit)
         return {
             "car": car,
             "mapped": {name: entry(ref, name) for name, ref in fm.mapped_factors(car).items() if adjustable(name, ref)},

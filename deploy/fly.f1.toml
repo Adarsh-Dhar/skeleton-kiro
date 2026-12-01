@@ -1,0 +1,24 @@
+# Fly.io config for F1 SETUP LAB (synthetic mode; no Speed Dreams).
+#   fly launch --no-deploy --copy-config deploy/fly.f1.toml
+#   fly volumes create data --size 1
+#   fly deploy --config deploy/fly.f1.toml
+# One machine only: the database is a single SQLite file on the mounted volume.
+app = "yourname-f1"
+primary_region = "sin"
+
+[build]
+  dockerfile = "deploy/Dockerfile.f1"
+
+[env]
+  PORT = "8080"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[mounts]]
+  source = "data"
+  destination = "/data"

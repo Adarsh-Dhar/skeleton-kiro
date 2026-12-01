@@ -3,11 +3,14 @@
 usage: make_raceman.py <localdir> <name> [laps]
 Edits a copy of <localdir>/config/raceman/practice.xml with track jarama and robot simplix idx 0.
 """
-import re, sys
+import re
+import sys
+import xml.etree.ElementTree as ET
+
 ld, name = sys.argv[1], sys.argv[2]
 laps = sys.argv[3] if len(sys.argv) > 3 else "3"
 # robot names are generated per localdir, so read idx 0 from the generated robot list
-import xml.etree.ElementTree as ET
+
 robots = ET.parse(f"{ld}/drivers/simplix/simplix.xml").getroot().find("section[@name='Robots']/section[@name='index']")
 drv = next(x for x in robots if x.get("name") == "0").find("attstr[@name='name']").get("val")
 src = f"{ld}/config/raceman/practice.xml"

@@ -284,8 +284,9 @@ pytest_run "SDK tests (trialforge-core)" skeleton/packages/trialforge-core
 pytest_run "SDK workspace tests (skeleton/tests)" skeleton tests
 pytest_run "root tests (db, scoping, start scripts, migration)" . tests
 # Browser tests below write screenshots to F1_TEST_RESULTS_DIR, next to the release results.
+# The directory is created lazily by the tests that use it: an empty one would trip the completion audit's
+# empty-directory check, so it is not pre-created here.
 export F1_TEST_RESULTS_DIR="${F1_TEST_RESULTS_DIR:-$ROOT/f1-setup-lab/test-results/release}"
-mkdir -p "$F1_TEST_RESULTS_DIR"
 pytest_run "F1 SETUP LAB backend tests" f1-setup-lab -m "not browser"
 if [[ $BROWSER -eq 1 ]]; then
     pytest_run "F1 SETUP LAB browser tests (Chromium)" f1-setup-lab -m browser

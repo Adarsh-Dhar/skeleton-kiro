@@ -4,10 +4,13 @@ Regenerate the snapshot only from code that is known to be correct:
     python tests/test_schema_snapshot.py
 """
 from __future__ import annotations
+
 import json
 from pathlib import Path
+
 from db import create_db_engine, current_version
 from db.migrations import migrate
+
 SNAPSHOT = Path(__file__).resolve().parent.parent / "db" / "tests" / "fixtures" / "schema_0_to_15.json"
 def _rows(conn, sql):
     cur = conn.exec_driver_sql(sql)

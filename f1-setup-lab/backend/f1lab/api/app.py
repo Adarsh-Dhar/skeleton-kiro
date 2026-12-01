@@ -30,13 +30,13 @@ from db.config import resolve_db_url
 from db.guard import install_guard
 from f1lab import __version__
 from f1lab import errors as app_errors
-from f1lab.provenance import NOTICES, SPEED_DREAMS_NOTICE, SD_FACTOR_LABELS
 from f1lab.api.schemas import (
     METHODS,
     AnalysisRequest,
     ExperimentRequest,
     OptimiseRequest,
 )
+from f1lab.provenance import NOTICES, SD_FACTOR_LABELS, SPEED_DREAMS_NOTICE
 from f1lab.services import lab as lab_module
 from f1lab.services.lab import DESIGN_CONTROLS, LabService
 

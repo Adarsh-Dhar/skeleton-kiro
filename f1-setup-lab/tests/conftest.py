@@ -12,12 +12,11 @@ import time
 
 import pytest
 from fastapi.testclient import TestClient
+from sd_fake import ResponsiveFakeRunner
 from test_speed_dreams_adapter_contract import AI, CAR, TRACK, make_datadir
 
 from f1lab.api.app import create_app
 from f1lab.services.lab import LabService
-
-from sd_fake import ResponsiveFakeRunner
 
 SD_SESSION = {"mode": "speed_dreams", "car": CAR, "track": TRACK, "ai_driver": AI, "session_type": "practice", "laps": 3}
 

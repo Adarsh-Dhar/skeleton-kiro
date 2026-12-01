@@ -16,8 +16,8 @@ from f1lab.adapters.speed_dreams.runner import FakeRunner
 from f1lab.adapters.speed_dreams_adapter import SpeedDreamsAdapter
 from f1lab.api.schemas import DesignSettings, ExperimentRequest
 from f1lab.services.lab import (
-    LabService,
     Conflict,
+    LabService,
     estimated_minutes,
     max_run_budget,
     measurement_definitions,

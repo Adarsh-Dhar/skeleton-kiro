@@ -1,0 +1,20 @@
+# F1 SETUP LAB production image, synthetic mode only (no Speed Dreams). Build context is the repository root:
+#   docker build -f deploy/Dockerfile.f1 -t f1-setup-lab-synth .
+#
+# For the full image with the real Speed Dreams simulator use f1-setup-lab/docker/Dockerfile instead.
+FROM python:3.12-slim
+WORKDIR /app
+
+COPY skeleton/packages/trialforge-core skeleton/packages/trialforge-core
+COPY pyproject.toml pyproject.toml
+COPY db db
+COPY f1-setup-lab f1-setup-lab
+
+# backend/ src layout: editable install fails, PYTHONPATH plays the same role. sqlalchemy is needed by the db package's models.
+RUN pip install --no-cache-dir -e "skeleton/packages/trialforge-core[optuna]" -e . "fastapi>=0.110" "uvicorn>=0.29" "sqlalchemy>=2"
+
+ENV PYTHONPATH=/app/f1-setup-lab/backend \
+    F1LAB_FRONTEND_DIR=/app/f1-setup-lab/frontend \
+    TRIALFORGE_DB=/data/trialforge.db
+
+CMD ["sh","-c","mkdir -p /data && python -m db.migrate --db $TRIALFORGE_DB && python -m f1lab --host 0.0.0.0 --port ${PORT:-8080}"]

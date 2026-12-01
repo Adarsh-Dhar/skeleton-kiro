@@ -16,7 +16,6 @@ import urllib.request
 from pathlib import Path
 
 import pytest
-
 from test_speed_dreams_adapter_contract import AI, CAR, TRACK, make_datadir
 
 pytestmark = pytest.mark.browser

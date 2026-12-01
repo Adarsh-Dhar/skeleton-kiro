@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 
 import pytest
+from conftest import SD_SESSION
 from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
@@ -12,8 +13,6 @@ from hypothesis import strategies as st
 from f1lab.api.app import create_app
 
 MISSING = object()
-
-from conftest import SD_SESSION
 
 VALID = {**SD_SESSION, "name": "valid experiment", "hypothesis": "h",
          "design": {"method": "ofat", "replicates": 1, "run_budget": 40}, "simulator": {"max_retries": 1}}

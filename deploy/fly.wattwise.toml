@@ -1,0 +1,24 @@
+# Fly.io config for WATTWISE LAB (synthetic mode).
+#   fly launch --no-deploy --copy-config deploy/fly.wattwise.toml   (or copy to fly.toml in a dedicated app dir)
+#   fly volumes create data --size 1
+#   fly deploy --config deploy/fly.wattwise.toml
+# One machine only: the database is a single SQLite file on the mounted volume.
+app = "yourname-wattwise"
+primary_region = "sin"
+
+[build]
+  dockerfile = "deploy/Dockerfile.wattwise"
+
+[env]
+  PORT = "8080"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[mounts]]
+  source = "data"
+  destination = "/data"

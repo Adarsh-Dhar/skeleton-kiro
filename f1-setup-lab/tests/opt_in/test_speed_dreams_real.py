@@ -141,7 +141,7 @@ def _machine_metadata(status) -> dict:
         pass
     if not cpu:
         try:
-            cpu = next((l.split(":", 1)[1].strip() for l in Path("/proc/cpuinfo").read_text().splitlines() if l.startswith("model name")), "")
+            cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")), "")
         except OSError:
             cpu = platform.processor() or "unknown"
     ram_gb = None

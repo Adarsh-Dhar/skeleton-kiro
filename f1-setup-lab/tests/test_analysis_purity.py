@@ -8,7 +8,6 @@ import ast
 import sys
 from pathlib import Path
 
-import f1lab
 from f1lab.provenance import SYNTHETIC_NOTICE, notice_for
 from f1lab.services import narrative
 

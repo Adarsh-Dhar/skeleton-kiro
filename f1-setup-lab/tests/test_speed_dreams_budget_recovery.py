@@ -2,17 +2,21 @@
 Requirements 10.1, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8. FakeRunner only: no installation, no display, no network.
 """
 from __future__ import annotations
+
 import asyncio
 import math
 import time
 from pathlib import Path
+
 import pytest
-from hypothesis import given, settings, strategies as st
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from test_speed_dreams_adapter_contract import AI, CAR, TRACK, make_datadir
+from trialforge import RunStatus
+
 from f1lab.adapters.speed_dreams.runner import FakeRunner
 from f1lab.api.schemas import DesignSettings, ExperimentRequest
 from f1lab.services.lab import LabService, estimated_minutes, max_run_budget, per_run_seconds, validate_run_budget
-from trialforge import RunStatus
 
 
 class SDRequest(ExperimentRequest):

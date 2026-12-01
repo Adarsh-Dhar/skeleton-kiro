@@ -1,0 +1,23 @@
+# WATTWISE LAB production image (synthetic mode). Build context is the repository root:
+#   docker build -f deploy/Dockerfile.wattwise -t wattwise-lab .
+#
+# The frontend is plain static files (frontend/), served by the FastAPI app via
+# WATTWISE_FRONTEND_DIR, so no Node build step is needed.
+FROM python:3.12-slim
+WORKDIR /app
+
+# trialforge-core (the TRIALFORGE SDK) and the root database package (trialforge-db, importable as `db`).
+COPY skeleton/packages/trialforge-core skeleton/packages/trialforge-core
+COPY pyproject.toml pyproject.toml
+COPY db db
+COPY wattwise-lab wattwise-lab
+
+# wattwise-lab uses the backend/ src layout, so `pip install -e wattwise-lab` fails; PYTHONPATH below plays the same role.
+RUN pip install --no-cache-dir -e "skeleton/packages/trialforge-core[optuna]" -e . "fastapi>=0.110" "uvicorn>=0.29"
+
+ENV PYTHONPATH=/app/wattwise-lab/backend \
+    WATTWISE_FRONTEND_DIR=/app/wattwise-lab/frontend \
+    TRIALFORGE_DB=/data/trialforge.db
+
+# One machine only: the database is a single SQLite file on the mounted volume.
+CMD ["sh","-c","mkdir -p /data && python -m db.migrate --db $TRIALFORGE_DB && python -m wattwise --host 0.0.0.0 --port ${PORT:-8080}"]

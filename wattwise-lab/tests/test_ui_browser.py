@@ -56,12 +56,12 @@ def configure_household(page):
     page.click("#tsrc > summary")
     page.fill("#tsrc-doc", "bill for test month")
     page.fill("#tsrc-col", "2026-11-01")
-    # an incomplete price table is explained as you type, a valid one is confirmed
+    # an incomplete price table is explained as you type: uncovered hours are unpriced, not an error
     page.fill("#periods tr:first-child [data-f=start]", "23")
     page.fill("#periods tr:first-child [data-f=end]", "7")
     page.fill("#periods tr:first-child [data-f=price]", "4")
-    page.wait_for_selector("#tvalid .errors")
-    assert "gaps" in page.inner_text("#tvalid")
+    page.wait_for_selector("#tvalid .note.info")
+    assert "unpriced" in page.inner_text("#tvalid")
     page.click("#addp")
     page.fill("#periods tr:nth-child(2) [data-f=start]", "7")
     page.fill("#periods tr:nth-child(2) [data-f=end]", "23")
@@ -344,8 +344,8 @@ def test_tariff_editor_sets_individual_weekdays(page):
     page.wait_for_selector("#tadv[open]")
     assert len(page.query_selector_all("#periods tr:first-child [data-wd]:checked")) == 5
     assert page.input_value("#tsimd") == "wed"
-    page.uncheck("#periods tr:first-child [data-wd='4']")  # Friday moves to ... nowhere: now a gap on Friday
-    page.wait_for_selector("#tvalid:has-text('gaps')")
+    page.uncheck("#periods tr:first-child [data-wd='4']")  # Friday moves to ... nowhere: Friday hours become unpriced
+    page.wait_for_selector("#tvalid:has-text('unpriced')")
     page.check("#periods tr:first-child [data-wd='4']")
     page.click("#tsave")
     page.wait_for_selector("#toast:not([hidden])")

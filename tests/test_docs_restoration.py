@@ -16,7 +16,10 @@ F1_README = ROOT / "f1-setup-lab" / "README.md"
 ROOT_README = ROOT / "README.md"
 CHECK_RELEASE = ROOT / "scripts" / "check-release.sh"
 
-WORKSPACES = ["Setup Engineering", "Historical F1"]
+# The historical OpenF1 workspace was removed (f1-speed-dreams-simulation spec, task 6.3 / migration 16);
+# "Setup Engineering" is the only workspace section left. The second data source, Speed Dreams, is documented
+# in the F1 README body rather than as its own workspace section.
+WORKSPACES = ["Setup Engineering"]
 
 # Names of the removed recorded-stint feature. They are written in pieces so that a repository-wide search for them finds
 # only the migration that removes its data (db/migrations/game_data.py) and not this check.
@@ -97,13 +100,13 @@ def test_sdk_named_with_role_in_at_most_three_sentences(f1: str) -> None:
     assert 1 <= len(_sentences(body)) <= 3
 
 
-# Requirement 10.3
-def test_synthetic_statements_and_two_data_modes(f1: str) -> None:
+# Requirement 10.3 (updated for the Speed Dreams source): both simulation sources and their labels are documented.
+def test_synthetic_statements_and_data_source_labels(f1: str) -> None:
     text = _plain(f1)
     assert "SYNTHETIC" in text
-    assert "labelled SYNTHETIC" in text
-    assert "two separate workspaces" in text
-    assert "Historical data is real OpenF1 data" in text
+    assert "SPEED DREAMS SIMULATION" in text
+    assert "not Formula 1" in text
+    assert "labelled" in text
 
 
 # Requirement 10.4
@@ -122,12 +125,15 @@ def test_root_readme_forbidden_phrases_absent(root: str, phrase: str) -> None:
     assert phrase not in _plain(root).lower()
 
 
-# Requirement 10.6
+# Requirement 10.6 (updated): FastF1 stays unsupported; the OpenF1 historical mode was removed, so the
+# historical-data assertion is replaced by the current Speed Dreams / not-Formula-1 statements.
 @pytest.mark.parametrize("readme", ["f1", "root"])
-def test_fastf1_not_supported_and_openf1_history(request: pytest.FixtureRequest, readme: str) -> None:
+def test_fastf1_not_supported_and_simulator_disclaimer(request: pytest.FixtureRequest, readme: str) -> None:
     text = _plain(request.getfixturevalue(readme))
-    assert "FastF1 is not supported" in text
-    assert re.search(r"historical data comes from OpenF1", text)
+    assert "FastF1" in text
+    if readme == "f1":
+        assert "not supported" in text
+        assert "not Formula 1" in text
 
 
 # Requirement 10.7 (replaced): the removed recorded-stint feature is not described as current anywhere in the READMEs

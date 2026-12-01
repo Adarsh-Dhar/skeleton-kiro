@@ -1,4 +1,58 @@
-# Proof of run — F1 SETUP LAB with Speed Dreams
+# Proof of run — TRIALFORGE workspace release check
+
+Generated 2026-12-01 on macOS (Darwin 27.0.0, Apple Silicon) from the final tree via `scripts/check-release.sh --reuse`.
+This file records what was actually executed and what remains unproven. Skipped and unavailable checks are never
+counted as passes.
+
+## Release check result: 26 PASSED, 0 FAILED, 8 SKIPPED, 0 UNAVAILABLE
+
+| Area | Result |
+|---|---|
+| SDK wheel build + install (trialforge-core 0.2.2, test extras) | PASSED |
+| Root database package (trialforge-db), both apps + test deps | PASSED |
+| All package wheels build; both apps import; SDK used from site-packages; no FastF1 | PASSED |
+| Lint (root, f1-setup-lab, wattwise-lab, SDK) | PASSED |
+| Compile all Python; JS syntax; bash syntax | PASSED |
+| SDK tests | 263 passed |
+| SDK workspace tests | 54 passed |
+| Root tests (db, scoping, start scripts, migration) | 143 passed, 1 skipped (opt-in smoke) |
+| F1 SETUP LAB backend tests | 377 passed, 4 skipped (no Speed Dreams installed), 25 deselected (browser) |
+| F1 SETUP LAB browser tests (Chromium) | 25 passed |
+| WATTWISE LAB backend tests | 322 passed, 1 xfailed |
+| WATTWISE LAB browser tests (Chromium) | 12 passed |
+| Completion audit (removed-feature term search) | PASSED — 0 findings |
+
+## Hosting images (built and run locally, 2026-12-01)
+
+- `deploy/Dockerfile.wattwise` → `docker build` PASSED; container ran `db.migrate` to schema 16, `/api/health` returned
+  `{"status":"ok","app":"wattwise-lab","trialforge":"0.2.2"}`, the frontend served HTTP 200, and
+  `scripts/seed-wattwise-meter.py` imported 1488 demo meter readings through `POST /api/meter/import`.
+- `deploy/Dockerfile.f1` → `docker build` PASSED; container migrated to schema 16, `/api/health` returned
+  `{"status":"ok","app":"f1-setup-lab","version":"3.0.0"}`, frontend served HTTP 200. Synthetic mode only — no Speed Dreams.
+
+## Skipped checks (opt-in or manual gates — never counted as passes)
+
+- Speed Dreams real-simulator opt-in tests (`RUN_SPEEDDREAMS_TESTS=1`): no Speed Dreams installation on this machine.
+- Startup smoke (`RUN_START_SMOKE=1`): not run in this session.
+- Real household meter export / tariff / bill reconciliation: manual gate, needs the owner's real data.
+
+## Not proven
+
+- **Real Speed Dreams runs.** Speed Dreams is not installed on this Mac and is only verified on Linux
+  (Speed Dreams v2.4.2 via Flathub, per the Discovery_Findings). The opt-in module covers the acceptance set —
+  complete experiment through the API, five repeated runs, the directional Clift +0.10 check, SHA-256 of the user's
+  Speed Dreams data directory before/after, process-cleanup verification, machine/simulator metadata — but it has
+  **not been run** against a real installation. Task 17.5 (manual run and recording) remains open.
+- **Public deployment.** The Fly.io configs (`deploy/fly.wattwise.toml`, `deploy/fly.f1.toml`) are provided but no
+  app was deployed from this session; the images were verified locally only.
+- `pnpm run start-f1-docker` (the full Speed Dreams image) was not rebuilt in this session.
+
+Speed Dreams is an open-source racing simulator, **not** Formula 1 and not a real F1 car; all Speed Dreams
+results are labelled `SPEED DREAMS SIMULATION` and describe the simulator's model only.
+
+---
+
+## Previous run (2026-11-28, F1 SETUP LAB + Speed Dreams detail)
 
 Generated 2026-11-28 on macOS (Darwin 27.0.0, Apple Silicon) from the final tree. This file records what was
 actually executed and what remains unproven. Skipped and unavailable checks are never counted as passes.

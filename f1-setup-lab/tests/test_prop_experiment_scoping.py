@@ -5,12 +5,12 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
+from conftest import SD_SESSION, make_sd_lab
 from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from sqlalchemy import text
 
-from conftest import SD_SESSION, make_sd_lab
 from db import create_db_engine
 from f1lab.api.app import create_app
 
