@@ -30,6 +30,32 @@ counted as passes.
 - `deploy/Dockerfile.f1` → `docker build` PASSED; container migrated to schema 16, `/api/health` returned
   `{"status":"ok","app":"f1-setup-lab","version":"3.0.0"}`, frontend served HTTP 200. Synthetic mode only — no Speed Dreams.
 
+## Public deployment — Hugging Face Spaces (2026-12-01)
+
+Both apps deployed as Gradio-SDK Spaces on the free ZeroGPU tier (`zero-a10g` hardware). Each Space's
+`app.py` migrates the DB, launches the FastAPI app on port 7860 and registers a no-op `@spaces.GPU`
+function to satisfy the ZeroGPU startup check (free accounts can no longer select CPU-basic for compute
+SDKs). Bundles built with `deploy/hf/make-bundle.sh <app> <outdir> gradio` and pushed to
+`https://huggingface.co/spaces/Adarsh2306/<space>`.
+
+| Space | URL | Stage | Commit |
+|---|---|---|---|
+| wattwise-lab | https://adarsh2306-wattwise-lab.hf.space | RUNNING | 4386f8e |
+| f1-setup-lab | https://adarsh2306-f1-setup-lab.hf.space | RUNNING | a8d39c3 |
+
+Verified live on 2026-12-01:
+
+- `GET /api/health` → wattwise `{"status":"ok","app":"wattwise-lab","version":"1.0.0","trialforge":"0.2.2"}`;
+  f1 `{"status":"ok","app":"f1-setup-lab","version":"3.0.0","trialforge":"0.2.2"}`.
+- `GET /api/meter/imports` → 1 import, `02_demo_meter_readings_30min.csv`, 1488 rows used,
+  provenance `unknown` (UNVERIFIED SOURCE badge).
+- `GET /` → HTTP 200 `text/html` on both Spaces.
+- Runtime logs (`GET /api/spaces/<id>/logs/run`): `schema version: 16`,
+  `WATTWISE LAB on http://0.0.0.0:7860`, `imported 1488 readings`.
+
+Not proven here: interactive browser workflows on the hosted URLs and the mobile-network check are
+manual gates; state resets on Space restart (WattWise re-seeds on every boot).
+
 ## Skipped checks (opt-in or manual gates — never counted as passes)
 
 - Speed Dreams real-simulator opt-in tests (`RUN_SPEEDDREAMS_TESTS=1`): no Speed Dreams installation on this machine.
@@ -43,12 +69,16 @@ counted as passes.
   complete experiment through the API, five repeated runs, the directional Clift +0.10 check, SHA-256 of the user's
   Speed Dreams data directory before/after, process-cleanup verification, machine/simulator metadata — but it has
   **not been run** against a real installation. Task 17.5 (manual run and recording) remains open.
-- **Public deployment.** The Fly.io configs (`deploy/fly.wattwise.toml`, `deploy/fly.f1.toml`) are provided but no
-  app was deployed from this session; the images were verified locally only.
+- **Fly.io deployment.** The Fly.io configs (`deploy/fly.wattwise.toml`, `deploy/fly.f1.toml`) are provided
+  but no app was deployed to Fly.io from this session; public deployment was done on Hugging Face Spaces
+  instead (see above).
 - `pnpm run start-f1-docker` (the full Speed Dreams image) was not rebuilt in this session.
 
 Speed Dreams is an open-source racing simulator, **not** Formula 1 and not a real F1 car; all Speed Dreams
 results are labelled `SPEED DREAMS SIMULATION` and describe the simulator's model only.
+
+**Decision (2026-12-01):** the real Speed Dreams run (task 17.5) stays under "Not proven" — it was not
+executed in Docker in this session, and no video, README or doc may imply that it was.
 
 ---
 

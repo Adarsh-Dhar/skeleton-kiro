@@ -1,5 +1,9 @@
 # TRIALFORGE workspace
 
+**Live demos (Hugging Face Spaces, free tier, synthetic data):**
+[WATTWISE LAB](https://adarsh2306-wattwise-lab.hf.space) · [F1 SETUP LAB](https://adarsh2306-f1-setup-lab.hf.space)
+— state resets on restart; see [deploy/hf/README.md](deploy/hf/README.md) for how they were built.
+
 **TRIALFORGE** (`skeleton/packages/trialforge-core`, Python package `trialforge`) is a domain-independent SDK for planned experiments: you
 describe factors, objectives and constraints; it generates a design (full/fractional factorial, OFAT, central composite, Box-Behnken, random),
 runs it through an adapter, ingests and cleans measurements, analyses effects (ANOVA, interactions, confidence intervals), proposes better
