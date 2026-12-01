@@ -1,3 +1,32 @@
+## Third-domain demo — coffee roasting (2026-12-02)
+
+Executed on macOS (Darwin 27.0.0, Apple Silicon) via `bash scripts/demo-coffee-integration.sh | tee /tmp/coffee-demo.txt`.
+All measurements are SYNTHETIC (invented response surface, not real roasting data).
+
+```
+Coffee-roasting integration demo (synthetic data) using trialforge from:
+  .run/demo-venv/lib/python3.13/site-packages/trialforge/__init__.py
+NOTE: every coffee-roasting measurement below is SYNTHETIC.
+registered adapters: ['coffee-roast']
+design: factorial, 36 runs
+adapters used: ['coffee-roast']
+36 runs; 32 feasible
+best feasible setup: {'temperature': 215.0, 'duration': 10.0, 'airflow': 30}
+largest marginal effect: airflow 30→50: -2.29 (evidence=sufficient)
+interaction temperature×duration: -68.39
+recommendation 1: {'temperature': 206.32, 'duration': 11.13, 'airflow': 30}
+  (Maximises Expected Improvement under a Matern-5/2 GP surrogate fitted to 36 runs)
+recommendation 2: {'temperature': 212.09, 'duration': 9.68, 'airflow': 30}
+  (Maximises Expected Improvement under a Matern-5/2 GP surrogate fitted to 36 runs)
+report built: ExperimentReport
+```
+
+Exit status: 0. The SDK has no coffee-specific code; the demo adapter is in
+`skeleton/examples/third_domain_adapter/` and is registered at runtime — no core changes required.
+This is the third-domain proof that the TRIALFORGE skeleton is genuinely domain-independent.
+
+---
+
 # Proof of run — TRIALFORGE workspace release check
 
 Generated 2026-12-01 on macOS (Darwin 27.0.0, Apple Silicon) from the final tree via `scripts/check-release.sh --reuse`.
