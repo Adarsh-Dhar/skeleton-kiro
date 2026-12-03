@@ -206,3 +206,13 @@ def test_frontend_wires_the_run_extra_controls():
     js = (Path(__file__).resolve().parents[1] / "frontend" / "setup_lab.js").read_text()
     for needle in ("run-extra", "stop-extra", "/run-extra/status", "/run-extra/cancel", "extraCard", "srcFilter"):
         assert needle in js
+
+
+def test_frontend_surfaces_run_extra_status_errors():
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "frontend" / "setup_lab.js").read_text()
+    draw = js[js.index("const extraError"):js.index("const watchExtra")]
+    assert "catch (e)" in draw and "el.innerHTML = extraError(e)" in draw and "errorsBox(e)" in draw
+    assert "extra-retry" in js
+    assert ".catch(() => {})" not in js[js.index("drawExtra().then"):]

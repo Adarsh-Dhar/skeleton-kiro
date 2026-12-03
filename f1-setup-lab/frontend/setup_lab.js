@@ -416,23 +416,32 @@ async function viewAnalysis(id) {
 `;
     } catch (e) { $('#busy').textContent = ''; $('#res').innerHTML = errorsBox(e); }
   };
+  const extraError = (e) => `<div class="panel" id="extra-card"><span class="dim">Analysis quality</span><h2 style="margin:2px 0">Unavailable</h2>${errorsBox(e)}
+    <div class="row"><button class="btn" id="extra-retry">Retry</button><span class="dim">The analysis above is unaffected. If this persists, restart F1 SETUP LAB so the frontend and backend versions match.</span></div></div>`;
   const drawExtra = async () => {
     const el = $('#extra'); if (!el) { clearInterval(pollTimer); return null; }
-    const s = await api('GET', `/api/experiments/${id}/run-extra/status`);
-    el.innerHTML = extraCard(s);
-    $('#run-extra')?.addEventListener('click', async (e) => {
-      e.target.disabled = true;  // a double click must not start two jobs
-      try { await api('POST', `/api/experiments/${id}/run-extra`, { batch_size: 4 }); toast('Additional random runs started', true); watchExtra(); } catch (err) { toast(err.message); }
-      drawExtra();
-    });
-    $('#stop-extra')?.addEventListener('click', async (e) => { e.target.disabled = true; try { await api('POST', `/api/experiments/${id}/run-extra/cancel`); } catch (err) { toast(err.message); } });
-    return s;
+    try {
+      const s = await api('GET', `/api/experiments/${id}/run-extra/status`);
+      el.innerHTML = extraCard(s);
+      $('#run-extra')?.addEventListener('click', async (e) => {
+        e.target.disabled = true;  // a double click must not start two jobs
+        try { await api('POST', `/api/experiments/${id}/run-extra`, { batch_size: 4 }); toast('Additional random runs started', true); watchExtra(); } catch (err) { toast(err.message); }
+        drawExtra();
+      });
+      $('#stop-extra')?.addEventListener('click', async (e) => { e.target.disabled = true; try { await api('POST', `/api/experiments/${id}/run-extra/cancel`); } catch (err) { toast(err.message); } });
+      return s;
+    } catch (e) {
+      el.innerHTML = extraError(e);
+      $('#extra-retry')?.addEventListener('click', () => drawExtra());
+      return null;
+    }
   };
   const watchExtra = () => poll(async () => {
-    try { const s = await drawExtra(); if (s && s.status !== 'running') { clearInterval(pollTimer); d.counts.completed = Math.max(d.counts.completed, s.valid_observations); run(); } } catch (_) {}
+    const s = await drawExtra();
+    if (s && s.status !== 'running') { clearInterval(pollTimer); d.counts.completed = Math.max(d.counts.completed, s.valid_observations); run(); }
   }, 1500);
   $('#rerun').addEventListener('click', run);
-  drawExtra().then((s) => { if (s && s.status === 'running') watchExtra(); }).catch(() => {});
+  drawExtra().then((s) => { if (s && s.status === 'running') watchExtra(); });
   if (d.counts.completed) run(); else $('#res').innerHTML = '<div class="note">No completed runs yet. <a href="#/e/' + esc(id) + '/runs">Open the run monitor</a>.</div>';
 }
 
