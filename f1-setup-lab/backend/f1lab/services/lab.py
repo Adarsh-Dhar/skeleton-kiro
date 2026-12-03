@@ -34,6 +34,7 @@ from trialforge import (
     RunStatus,
 )
 from trialforge.designer import classical as _cl
+from trialforge.persistence.repository import spec_hash
 
 from db.config import resolve_db_url, sqlite_file_path
 from db.models.common import APP_F1
@@ -50,7 +51,7 @@ from f1lab.adapters.speed_dreams.status import SimulatorStatus, SimulatorStatusP
 from f1lab.adapters.speed_dreams_adapter import DEFAULT_RUN_TIMEOUT_S, SUPPORTED_SESSION_TYPES, SpeedDreamsAdapter
 from f1lab.api.schemas import ExperimentRequest
 from f1lab.provenance import SD_FACTOR_LABELS, label_for, notice_for
-from f1lab.services import narrative, report_html
+from f1lab.services import narrative, report_html, sufficiency
 
 ADAPTER_PREFIX = "f1-sim/"
 ENV_MAX_EXPERIMENT_SECONDS = "SPEED_DREAMS_MAX_EXPERIMENT_SECONDS"
@@ -223,6 +224,8 @@ class LabService:
         self.simulator_status: SimulatorStatus | None = None  # cached last probe result (Requirements 9.2, 9.3, 9.4)
         self._probe_task: asyncio.Task | None = None
         self._sd_adapters: list[SpeedDreamsAdapter] = []
+        self._extra_tasks: dict[str, asyncio.Task] = {}  # experiment id -> live Run-extra controller
+        self._extra_cancel: set[str] = set()  # extension ids whose cancellation was requested
         env_max = os.environ.get(ENV_MAX_EXPERIMENT_SECONDS, "").strip()
         self.max_experiment_seconds: float = (
             max_experiment_seconds if max_experiment_seconds is not None else (float(env_max) if env_max else DEFAULT_MAX_EXPERIMENT_SECONDS)
@@ -251,6 +254,13 @@ class LabService:
                 actions.append({"experiment_id": exp_id, "run_id": None, "action": "fail", "reason": f"recovery failed: {exc}"})
         for exp_id in {a["experiment_id"] for a in actions if a["action"] == "retry"}:
             self.runner.submit(exp_id)  # re-queued runs are executed again, once, from the start
+        for job in self.repo.running_extensions():  # a Run-extra job interrupted by the restart resumes from its stored state
+            try:
+                self._register_adapter(self.repo.get_spec(job["experiment_id"]))
+                self._launch_extra(job["experiment_id"], job["extension_id"])
+            except Exception as exc:  # noqa: BLE001
+                log.warning("could not resume Run extra for %s: %s", job["experiment_id"], exc)
+                self.repo.update_extension(job["extension_id"], "failed", error=f"could not resume after restart: {exc}")
         return actions
 
     async def _probe_and_cache(self, timeout_s: float = STARTUP_PROBE_SECONDS) -> SimulatorStatus:
@@ -383,6 +393,10 @@ class LabService:
         if task is not None and not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        extra = [t for t in self._extra_tasks.values() if not t.done()]
+        for t in extra:
+            t.cancel()
+        await asyncio.gather(*extra, return_exceptions=True)
         await self.runner.shutdown()
         await self.registry.shutdown_all()
         runner_shutdown = getattr(self.speed_dreams_runner, "shutdown", None)
@@ -517,6 +531,8 @@ class LabService:
             "feasible": r.metadata.get("feasible") if r.status == RunStatus.COMPLETED else None,
             "point_kind": r.metadata.get("point_kind") or ("center" if r.metadata.get("center_point") else None),
             "iteration": r.metadata.get("sequential_iteration"),
+            "source": r.metadata.get("source", "original_design"),
+            "extension_id": r.metadata.get("extension_id"),
             "source_label": source_label,
             "failure_reason": r.error if r.status == RunStatus.FAILED else None,
             "diagnostics_url": f"/api/experiments/{r.experiment_id}/runs/{r.run_id}/diagnostics" if r.status == RunStatus.FAILED else None,
@@ -535,7 +551,8 @@ class LabService:
         return {
             "id": spec.experiment_id, "name": spec.name, "hypothesis": spec.hypothesis, "status": res.status.value,
             "created_at": spec.created_at.isoformat(), "design_method": res.plan.method, "run_budget": spec.run_budget,
-            "runs_total": len(res.runs), "counts": counts, "min_stability": spec.metadata.get("min_stability"),
+            "runs_total": len(res.runs), "counts": counts,
+            "extra_runs": sum(r.metadata.get("source") == "run_extra" for r in res.runs), "min_stability": spec.metadata.get("min_stability"),
             "mode": mode_of(spec),
             "factors": [{"name": f.name, "low": f.lower if f.lower is not None else min(f.values), "high": f.upper if f.upper is not None else max(f.values),
                          "values": f.values, "unit": f.unit,
@@ -671,11 +688,167 @@ class LabService:
         if any(r.status in (RunStatus.QUEUED, RunStatus.RUNNING) for r in res.runs):
             raise Conflict("wait for the current runs to finish before requesting new ones")
         recs = await self.optimise_suggest(exp_id, count, method)
-        iteration = len(self.repo.get_plan(exp_id).design_info.get("sequential_extensions", [])) + 1
+        iteration = self._next_iteration(res)
         runs = self.svc.add_runs(exp_id, [r["configuration"] for r in recs], iteration=iteration, source=f"optimizer:{method}")
         self._register_adapter(res.spec)
         self.runner.submit(exp_id)
         return {"iteration": iteration, "added_runs": [r.run_id for r in runs], "recommendations": recs}
+
+    # ------------------------------------------------------------------ run extra (append-only statistical augmentation)
+    @staticmethod
+    def _next_iteration(res: ExperimentResult) -> int:
+        """Next sequential iteration number across optimiser and Run-extra additions."""
+        return max((r.metadata.get("sequential_iteration") or 0 for r in res.runs), default=0) + 1
+
+    async def _extra_assess(self, res: ExperimentResult, required_df: int | None) -> dict:
+        analysis = await asyncio.to_thread(self.svc.analysis_engine.analyse, res)
+        fx = narrative.factor_effects(analysis, 0.05)
+        return sufficiency.assess(fx["model_info"], fx["diagnostics"], len(res.spec.treatment_factors), required_df)
+
+    def _fingerprint(self, exp_id: str) -> dict[str, str]:
+        return {"spec": spec_hash(self.repo.get_spec(exp_id)), "plan": self.repo.plan_hash(exp_id),
+                "original_runs": self.repo.original_runs_hash(exp_id)}  # fmt: skip
+
+    def _extra_alive(self, exp_id: str) -> bool:
+        t = self._extra_tasks.get(exp_id)
+        return bool(t and not t.done())
+
+    def _launch_extra(self, exp_id: str, ext_id: str) -> None:
+        self._extra_cancel.discard(ext_id)
+        self._extra_tasks[exp_id] = asyncio.create_task(self._run_extra_loop(exp_id, ext_id))
+
+    async def run_extra_start(self, exp_id: str, min_residual_df: int | None = None, batch_size: int = 4, seed: int | None = None) -> dict:
+        res = self._completed(exp_id)
+        if self._extra_alive(exp_id):
+            raise Conflict("a Run extra job is already active for this experiment")
+        for stale in self.repo.list_extensions(exp_id):
+            if stale["status"] == "running":  # recorded as running but no live controller: it cannot be resumed any more
+                self.repo.update_extension(stale["extension_id"], "failed", error="controller not running")
+        if any(r.status in (RunStatus.CREATED, RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.WAITING_FOR_MEASUREMENTS) for r in res.runs):
+            raise Conflict("wait for the current runs to finish before running extra setups")
+        remaining = res.spec.run_budget - len(res.runs)
+        if remaining <= 0:
+            raise Conflict("run budget exhausted: Run extra never increases the budget")
+        a = await self._extra_assess(res, min_residual_df)
+        if a["sufficient"]:
+            raise Conflict("the experiment already has enough valid observations for the pairwise model")
+        self.require_simulator_available()
+        self._register_adapter(res.spec)
+        ext_id = uuid.uuid4().hex[:12]
+        seed = seed if seed is not None else random.SystemRandom().randrange(2**31)
+        self.repo.create_extension(exp_id, ext_id, {
+            "target_model": "pairwise", "required_residual_df": a["required_residual_df"], "target_observations": a["target_observations"],
+            "batch_size": batch_size, "initial_observations": a["valid_observations"], "random_seed": seed, "batches": 0,
+            "run_ids": [], "base": self._fingerprint(exp_id), "assessment": a, "error": None,
+        })  # fmt: skip
+        self._launch_extra(exp_id, ext_id)
+        return {"status": "running", "extension_id": ext_id, "current_observations": a["valid_observations"],
+                "target_observations": a["target_observations"], "runs_to_add": min(a["runs_needed"], remaining),
+                "remaining_budget": remaining, "batch_size": batch_size, "random_seed": seed}  # fmt: skip
+
+    async def _extra_finish(self, exp_id: str, ext_id: str, status: str, **kw) -> None:
+        try:
+            res = self._result(exp_id)
+            if any(r.status == RunStatus.COMPLETED for r in res.runs):
+                await asyncio.to_thread(self.svc.analyse, res)  # appends a new analysis version; earlier ones are kept
+        except Exception:  # noqa: BLE001
+            log.exception("final analysis after Run extra failed")
+        self.repo.update_extension(ext_id, status, **kw)
+
+    async def _run_extra_loop(self, exp_id: str, ext_id: str) -> None:
+        try:
+            while True:
+                job = next(j for j in self.repo.list_extensions(exp_id) if j["extension_id"] == ext_id)
+                if self.runner.is_running(exp_id):  # recovered or in-flight runs must finish before anything is added
+                    try:
+                        await self.runner.wait(exp_id)
+                    except Exception:  # noqa: BLE001
+                        pass
+                if ext_id in self._extra_cancel:
+                    return await self._extra_finish(exp_id, ext_id, "cancelled")
+                res = self._result(exp_id)
+                if any(r.status in (RunStatus.QUEUED, RunStatus.CREATED) for r in res.runs):
+                    self.runner.submit(exp_id)
+                    continue
+                if self._fingerprint(exp_id) != job["base"]:
+                    return await self._extra_finish(exp_id, ext_id, "integrity_error", error="original experiment data changed during Run extra")
+                a = await self._extra_assess(res, job["required_residual_df"])
+                self.repo.update_extension(ext_id, assessment=a)
+                if a["sufficient"]:
+                    return await self._extra_finish(exp_id, ext_id, "completed")
+                remaining = res.spec.run_budget - len(res.runs)
+                if remaining <= 0:
+                    return await self._extra_finish(exp_id, ext_id, "budget_exhausted")
+                n = min(job["batch_size"], remaining, max(a["runs_needed"], 1))
+                batch_seed = job["random_seed"] + job["batches"]
+                pool = self.svc.designer.random_extension(res.spec, res.runs, n * 3, batch_seed)
+                adapter = self.registry.select(res.spec)[1]
+                valid: list[dict] = []
+                for cfg in pool:  # the car's own setup-file ranges, checked before any run is created
+                    try:
+                        await adapter.validate(cfg)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    valid.append(cfg)
+                    if len(valid) == n:
+                        break
+                if len(valid) < n:
+                    return await self._extra_finish(exp_id, ext_id, "failed", error=f"only {len(valid)} of {n} candidate setups passed the simulator's range validation")
+                runs = self.svc.add_runs(
+                    exp_id, valid, iteration=self._next_iteration(res), source="run_extra", record_in_plan=False,
+                    extra_metadata={"extension_id": ext_id, "extension_seed": batch_seed, "sampling_method": "uniform_random"},
+                )  # fmt: skip
+                self.repo.update_extension(ext_id, batches=job["batches"] + 1, run_ids=job["run_ids"] + [r.run_id for r in runs])
+                self._register_adapter(res.spec)
+                self.runner.submit(exp_id)
+                await self.runner.wait(exp_id)
+        except asyncio.CancelledError:
+            raise  # shutdown: the job stays 'running' in the database and resumes at the next startup
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Run extra failed for %s", exp_id)
+            self.repo.update_extension(ext_id, "failed", error=str(exc))
+
+    async def run_extra_status(self, exp_id: str) -> dict:
+        res = self._result(exp_id)
+        jobs = self.repo.list_extensions(exp_id)
+        job = jobs[-1] if jobs else None
+        runs = res.runs
+        extra = [r for r in runs if r.metadata.get("source") == "run_extra" and (job is None or r.metadata.get("extension_id") == job["extension_id"])]
+        k = len(res.spec.treatment_factors)
+        a = (job or {}).get("assessment") if job and job["status"] == "running" else None
+        if a is None and any(r.status == RunStatus.COMPLETED for r in runs):
+            a = await self._extra_assess(res, (job or {}).get("required_residual_df"))
+        a = a or sufficiency.assess(None, None, k, (job or {}).get("required_residual_df"))
+        valid = sum(r.status == RunStatus.COMPLETED for r in runs)
+        remaining = res.spec.run_budget - len(runs)
+        busy = any(r.status in (RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.WAITING_FOR_MEASUREMENTS) for r in runs)
+        status = job["status"] if job else "idle"
+        return {
+            "status": status, "extension_id": job["extension_id"] if job else None, "error": (job or {}).get("error"),
+            "target_observations": a["target_observations"], "model_parameters": a["model_parameters"],
+            "required_residual_df": a["required_residual_df"], "valid_observations": valid,
+            "initial_observations": (job or {}).get("initial_observations", valid),
+            "completed_extra_runs": sum(r.status == RunStatus.COMPLETED for r in extra),
+            "failed_extra_runs": sum(r.status in (RunStatus.FAILED, RunStatus.CANCELLED) for r in extra),
+            "queued_runs": sum(r.status in (RunStatus.QUEUED, RunStatus.CREATED) for r in runs),
+            "batch": (job or {}).get("batches", 0), "batch_size": (job or {}).get("batch_size", 4),
+            "remaining_budget": remaining, "sufficient": a["sufficient"], "missing": a["missing"],
+            "residual_df": a["residual_df"], "rank": a["rank"], "n_parameters": a["n_parameters"],
+            "condition_number": a["condition_number"], "interactions_included": a["interactions_included"],
+            "can_run_extra": status != "running" and not busy and remaining > 0 and not a["sufficient"] and valid > 0,
+            "integrity_ok": status != "integrity_error",
+        }  # fmt: skip
+
+    async def run_extra_cancel(self, exp_id: str) -> dict:
+        self._result(exp_id)
+        for job in self.repo.list_extensions(exp_id):
+            if job["status"] == "running":
+                self._extra_cancel.add(job["extension_id"])
+                if not self._extra_alive(exp_id):
+                    self.repo.update_extension(job["extension_id"], "cancelled")
+        if self._extra_alive(exp_id):
+            await self.svc.cancel(exp_id)  # queued and in-flight runs stop; completed runs are kept
+        return await self.run_extra_status(exp_id)
 
     def optimisation_history(self, exp_id: str) -> list[dict]:
         self._result(exp_id)

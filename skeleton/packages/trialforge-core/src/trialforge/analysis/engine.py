@@ -616,9 +616,10 @@ class AnalysisEngine:
                 "interaction terms omitted: not enough runs to estimate them with residual degrees of freedom; "
                 "the F tests below are valid only if interactions are absent (replicate runs are needed to test them)"
             )
-        if result.plan.design_info.get("p", 0):
+        if full_rank < X.shape[1]:
             warn.append(
-                "fractional design: some terms are aliased; dependent columns are dropped in the order main effects first"
+                "some terms are aliased or dependent in the design actually run; dependent columns are dropped in the order "
+                "main effects first"
             )
         if resid_df < 10:
             warn.append(

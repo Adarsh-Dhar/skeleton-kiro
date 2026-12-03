@@ -106,6 +106,26 @@ class ScopedExperimentRepository(SQLiteExperimentRepository):
             row = c.execute(text("SELECT experiment_id FROM runs WHERE run_id=:r"), {"r": run_id}).scalar()
         return row or ""
 
+    def create_extension(self, experiment_id, extension_id, payload):
+        self._require(experiment_id)
+        return super().create_extension(experiment_id, extension_id, payload)
+
+    def list_extensions(self, experiment_id):
+        self._require(experiment_id)
+        return super().list_extensions(experiment_id)
+
+    def running_extensions(self):
+        owned = set(self.list_ids())
+        return [e for e in super().running_extensions() if e["experiment_id"] in owned]
+
+    def plan_hash(self, experiment_id):
+        self._require(experiment_id)
+        return super().plan_hash(experiment_id)
+
+    def original_runs_hash(self, experiment_id):
+        self._require(experiment_id)
+        return super().original_runs_hash(experiment_id)
+
     def release_claimed(self, experiment_id: str | None = None) -> int:
         if experiment_id is not None:
             self._require(experiment_id)
@@ -128,7 +148,7 @@ class ScopedExperimentRepository(SQLiteExperimentRepository):
     # ---------------------------------------------------------------- delete
     # Child tables first; every per-experiment row is keyed by experiment_id (jobs/state_log included).
     _DELETE_TABLES = (
-        "jobs", "state_log", "reports", "recommendations", "analyses",
+        "jobs", "state_log", "experiment_extensions", "reports", "recommendations", "analyses",
         "processed_measurements", "measurements", "runs", "plans", "experiments",
     )
 

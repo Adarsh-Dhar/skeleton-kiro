@@ -35,6 +35,7 @@ from f1lab.api.schemas import (
     AnalysisRequest,
     ExperimentRequest,
     OptimiseRequest,
+    RunExtraRequest,
 )
 from f1lab.provenance import NOTICES, SD_FACTOR_LABELS, SPEED_DREAMS_NOTICE
 from f1lab.services import lab as lab_module
@@ -246,6 +247,19 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
     async def apply(exp_id: str, req: OptimiseRequest | None = None):
         req = req or OptimiseRequest()
         return await lab.optimise_apply(exp_id, req.count, req.method)
+
+    @app.post("/api/experiments/{exp_id}/run-extra", status_code=202)
+    async def run_extra(exp_id: str, req: RunExtraRequest | None = None):
+        req = req or RunExtraRequest()
+        return await lab.run_extra_start(exp_id, req.min_residual_df, req.batch_size, req.seed)
+
+    @app.get("/api/experiments/{exp_id}/run-extra/status")
+    async def run_extra_status(exp_id: str):
+        return await lab.run_extra_status(exp_id)
+
+    @app.post("/api/experiments/{exp_id}/run-extra/cancel")
+    async def run_extra_cancel(exp_id: str):
+        return await lab.run_extra_cancel(exp_id)
 
     @app.get("/api/experiments/{exp_id}/optimise/history")
     def history(exp_id: str):

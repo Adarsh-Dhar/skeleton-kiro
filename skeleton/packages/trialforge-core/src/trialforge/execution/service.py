@@ -584,20 +584,42 @@ class ExperimentService:
         return recs
 
     def add_runs(
-        self, experiment_id: str, configurations: list[dict[str, Any]], *, iteration: int = 1, source: str = "optimizer"
+        self,
+        experiment_id: str,
+        configurations: list[dict[str, Any]],
+        *,
+        iteration: int = 1,
+        source: str = "optimizer",
+        record_in_plan: bool = True,
+        extra_metadata: dict[str, Any] | None = None,
     ) -> list[Run]:
-        """Append sequential runs (validated, budget-checked, persisted as QUEUED)."""
+        """Append sequential runs (validated, budget-checked, persisted as QUEUED).
+
+        ``record_in_plan=False`` is append-only: the stored design plan is left byte-identical and only the new run
+        records are written (``repository.get`` already merges runs that are not in the plan). It refuses to extend an
+        experiment that still has unfinished runs.
+        """
         spec = self.get_spec(experiment_id)
         result = self.get(experiment_id)
-        plan = self.designer.sequential(spec, result, configurations, iteration=iteration, source=source)
-        for r in plan.runs:
-            r.idempotency_key = f"{experiment_id}:{r.run_id}"
-        stored = self.repository.get_plan(experiment_id)
-        stored.runs.extend(plan.runs)
-        stored.design_info.setdefault("sequential_extensions", []).append(
-            {"iteration": iteration, "source": source, "run_ids": [r.run_id for r in plan.runs]}
+        if not record_in_plan:
+            busy = {RunStatus.CREATED, RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.WAITING_FOR_MEASUREMENTS}
+            if any(r.status in busy for r in result.runs):
+                raise ExecutionError("existing runs must finish before the experiment is extended")
+        plan = self.designer.sequential(
+            spec, result, configurations, iteration=iteration, source=source, extra_metadata=extra_metadata
         )
-        self.repository.save_plan(stored)
+        existing_ids = {r.run_id for r in result.runs}
+        for r in plan.runs:
+            if r.run_id in existing_ids:
+                raise ExecutionError(f"run id {r.run_id} already exists; refusing to overwrite it")
+            r.idempotency_key = f"{experiment_id}:{r.run_id}"
+        if record_in_plan:
+            stored = self.repository.get_plan(experiment_id)
+            stored.runs.extend(plan.runs)
+            stored.design_info.setdefault("sequential_extensions", []).append(
+                {"iteration": iteration, "source": source, "run_ids": [r.run_id for r in plan.runs]}
+            )
+            self.repository.save_plan(stored)
         self.repository.save_runs(plan.runs)
         self._advance_experiment(experiment_id, ExperimentStatus.QUEUED, f"{len(plan.runs)} sequential run(s) added")
         return plan.runs

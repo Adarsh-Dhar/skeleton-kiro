@@ -50,7 +50,7 @@ from trialforge.models.core import (
     RunStatus,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _now() -> datetime:
@@ -162,6 +162,19 @@ class JobRecord(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ExtensionRecord(Base):
+    """One "Run extra" job: append-only statistical augmentation of an experiment (never edits the original design)."""
+
+    __tablename__ = "experiment_extensions"
+    extension_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    experiment_id: Mapped[str] = mapped_column(String(100), index=True)
+    # status: running|completed|cancelled|budget_exhausted|failed|integrity_error
+    status: Mapped[str] = mapped_column(String(30), index=True)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")  # target, seed, run ids, hashes, last assessment, error
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class StateLogRecord(Base):
@@ -503,6 +516,54 @@ class SQLiteExperimentRepository:
         extra = [r for r in runs if r.run_id not in {p.run_id for p in plan.runs}]
         plan.runs = plan.runs + extra
         return ExperimentResult(spec=spec, plan=plan, runs=plan.runs, status=self.get_status(experiment_id))
+
+    # ------------------------------------------------------- run-extra jobs
+    def create_extension(self, experiment_id: str, extension_id: str, payload: dict[str, Any]) -> None:
+        with Session(self.engine) as s, s.begin():
+            s.add(ExtensionRecord(extension_id=extension_id, experiment_id=experiment_id, status="running",
+                                  payload_json=json.dumps(payload, default=str)))
+
+    def update_extension(self, extension_id: str, status: str | None = None, **payload: Any) -> dict[str, Any]:
+        """Merge ``payload`` into the stored job (and optionally set its status); returns the full job."""
+        with Session(self.engine) as s, s.begin():
+            rec = s.get(ExtensionRecord, extension_id)
+            if rec is None:
+                raise KeyError(extension_id)
+            data = {**json.loads(rec.payload_json), **payload}
+            rec.payload_json, rec.updated_at = json.dumps(data, default=str), _now()
+            if status:
+                rec.status = status
+            return {"extension_id": rec.extension_id, "experiment_id": rec.experiment_id, "status": rec.status, **data}
+
+    def list_extensions(self, experiment_id: str) -> list[dict[str, Any]]:
+        """Run-extra jobs of an experiment, oldest first."""
+        with Session(self.engine) as s:
+            q = select(ExtensionRecord).where(ExtensionRecord.experiment_id == experiment_id).order_by(ExtensionRecord.created_at)
+            return [{"extension_id": r.extension_id, "experiment_id": r.experiment_id, "status": r.status,
+                     **json.loads(r.payload_json)} for r in s.scalars(q)]
+
+    def running_extensions(self) -> list[dict[str, Any]]:
+        with Session(self.engine) as s:
+            q = select(ExtensionRecord).where(ExtensionRecord.status == "running")
+            return [{"extension_id": r.extension_id, "experiment_id": r.experiment_id, "status": r.status,
+                     **json.loads(r.payload_json)} for r in s.scalars(q)]
+
+    # ------------------------------------------------------- integrity fingerprints
+    def plan_hash(self, experiment_id: str) -> str:
+        """Hash of the stored design plan exactly as persisted."""
+        with Session(self.engine) as s:
+            rec = s.get(PlanRecord, experiment_id)
+            return hashlib.sha256((rec.plan_json if rec else "").encode()).hexdigest()
+
+    def original_runs_hash(self, experiment_id: str) -> str:
+        """Hash of every run that is not a run-extra addition: id, configuration, status and raw measurements."""
+        rows = []
+        for r in self.list_runs(experiment_id):
+            if (r.metadata or {}).get("source") == "run_extra":
+                continue
+            rows.append({"id": r.run_id, "cfg": r.configuration, "status": r.status.value,
+                         "m": [m.model_dump(mode="json") for m in r.measurements]})
+        return hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest()
 
     # ------------------------------------------- analyses / recs / reports
     def save_analysis(self, analysis: AnalysisResult) -> None:

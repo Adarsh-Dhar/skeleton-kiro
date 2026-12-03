@@ -239,6 +239,7 @@ async function viewNew() {
 }
 
 /* ------------------------------------------------------------------ design */
+let srcFilter = 'all';  // shared run-source filter for the design setups table and the run monitor
 const codedChip = (v) => (v === undefined || v === null ? '' : `<span class="coded ${v < -0.01 ? 'm1' : v > 0.01 ? 'p1' : 'z'}">${v > 0 ? '+' : ''}${fmt(v, Math.abs(v) % 1 ? 2 : 0)}</span>`);
 async function viewDesign(id) {
   const d = await api('GET', `/api/experiments/${id}`);
@@ -253,7 +254,7 @@ async function viewDesign(id) {
     ${g.defining_relation?.length ? `<div class="note info">Main effects are aliased with higher-order interactions; two-factor interactions are aliased in pairs (see the alias table).</div>` : ''}
     ${(g.limitations || []).map((l) => `<div class="note">${esc(l.replace('see alias_structure', 'see the alias table'))}</div>`).join('')}
     <div class="grid g21"><div class="panel"><h2>Generated setups (run order is randomised)</h2><div id="setups-scroll" style="overflow:auto"><table><thead><tr><th>#</th>${names.map((n) => `<th>${esc(flabel(d, n))}</th>`).join('')}<th>Replicate</th><th>Point</th></tr></thead><tbody>
-      ${d.runs.map((r) => `<tr><td class="mono">${r.order + 1}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)} ${codedChip(r.coded[n])}</td>`).join('')}<td class="mono">${r.replicate + 1}</td><td class="dim">${esc(r.point_kind || (r.iteration ? 'optimiser ' + r.iteration : 'design'))}</td></tr>`).join('')}</tbody></table></div></div>
+      ${d.runs.filter((r) => srcFilter === 'all' || (srcFilter === 'extra' ? r.source === 'run_extra' : r.source !== 'run_extra')).map((r) => `<tr><td class="mono">${r.order + 1}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)} ${codedChip(r.coded[n])}</td>`).join('')}<td class="mono">${r.replicate + 1}</td><td class="dim">${esc(r.point_kind || (r.iteration ? 'optimiser ' + r.iteration : 'design'))}</td></tr>`).join('')}</tbody></table></div></div>
     <div id="design-side"><div class="panel"><h2>Design details</h2><table><tbody><tr><td class="dim">Randomisation</td><td>${esc(g.randomization || '')}</td></tr><tr><td class="dim">Control setup</td><td class="mono">${names.map((n) => esc(n) + '=' + fmt(g.control[n], 2)).join('<br>')}</td></tr>
       <tr><td class="dim">Constraint</td><td>${d.min_stability != null ? `stability &ge; ${esc(d.min_stability)}` : 'none (runs report lap time and top speed only)'}</td></tr><tr><td class="dim">Budget</td><td>${d.run_budget} runs</td></tr></tbody></table>
       <p class="hint">Coded levels: <span class="coded m1">-1</span> low end of range, <span class="coded p1">+1</span> high end, <span class="coded z">0</span> centre.</p></div>
@@ -295,9 +296,12 @@ function runCharts(d) {
     <div class="panel"><h2>${esc(secondLabel(d))} vs lap time</h2>${Charts.scatter({ points: sc, lines: hasConstraint ? [{ h: d.min_stability, label: `min ${d.min_stability}` }] : [], shade: hasConstraint ? { y0: 0, y1: d.min_stability } : null, ymin: sc.length && d.mode !== 'speed_dreams' ? Math.min(...sc.map((p) => p.y), d.min_stability - 3) : undefined, xLabel: 'mean lap (s)', yLabel: secondShort(d).toLowerCase(), label: `${sm} vs lap time` })}
     <div class="legend"><span>${d.mode === 'speed_dreams' ? 'Top speed is reported, not a stability score' : 'shaded area = infeasible region'}</span></div></div></div>`;
 }
+const sourceChip = (r) => r.source === 'run_extra' ? `<span class="chip model" title="random augmentation, extension ${esc(r.extension_id || '')}">extra ${r.iteration || ''}</span>`
+  : r.iteration ? `<span class="chip model">opt ${r.iteration}</span>` : '<span class="dim">original</span>';
 async function viewRuns(id) {
   view().innerHTML = '<div id="runs-root"></div>';
   let open = null;
+  srcFilter = 'all';
   const draw = async () => {
     const d = await api('GET', `/api/experiments/${id}`);
     const root = $('#runs-root'); if (!root) return d;
@@ -306,13 +310,14 @@ async function viewRuns(id) {
     root.innerHTML = expHeader(d, 'runs') + `<div class="kpis"><div class="kpi"><b>${c.completed}</b><span>completed</span></div><div class="kpi"><b>${c.running}</b><span>running</span></div><div class="kpi"><b>${c.queued}</b><span>queued</span></div>
       <div class="kpi ${c.failed ? 'bad' : ''}"><b>${c.failed}</b><span>failed</span></div><div class="kpi good"><b>${d.best ? fmt(d.best.lap_time, 3) : '&mdash;'}</b><span>best feasible lap (s)</span></div></div>
       <div class="row" style="margin-bottom:12px"><button class="btn primary" id="run" ${c.queued && !c.running ? '' : 'disabled'}>Run queued</button><button class="btn" id="cancel" ${c.queued || c.running ? '' : 'disabled'}>Cancel</button>
-      <button class="btn" id="retry" ${c.failed ? '' : 'disabled'}>Retry ${c.failed} failed</button><span class="spacer"></span><a class="btn" href="/api/experiments/${esc(id)}/export/runs.csv">Export runs CSV</a></div>
+      <button class="btn" id="retry" ${c.failed ? '' : 'disabled'}>Retry ${c.failed} failed</button><span class="spacer"></span><label class="dim" for="srcf">Show</label> <select id="srcf" style="width:auto"><option value="all" ${srcFilter === 'all' ? 'selected' : ''}>all runs</option><option value="original" ${srcFilter === 'original' ? 'selected' : ''}>original design + optimiser</option><option value="extra" ${srcFilter === 'extra' ? 'selected' : ''}>Run extra only (${d.extra_runs || 0})</option></select> <a class="btn" href="/api/experiments/${esc(id)}/export/runs.csv">Export runs CSV</a></div>
       ${runCharts(d)}<div class="panel"><h2>Runs</h2><div style="overflow:auto;max-height:560px"><table><thead><tr><th>#</th><th>Status</th>${names.map((n) => `<th class="num">${esc(flabel(d, n))}</th>`).join('')}<th class="num">Lap (s)</th><th class="num">${esc(secondShort(d))}</th><th>Feasible</th><th class="num">Tries</th><th></th></tr></thead><tbody>
       ${d.runs.map((r) => `<tr><td class="mono">${r.order + 1}</td><td>${statusChip(r.status)}${r.status === 'running' ? ' <i class="led run"></i>' : ''}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)}</td>`).join('')}
       <td class="num">${r.outcomes.lap_time !== undefined ? fmt(r.outcomes.lap_time, 3) : ''}</td><td class="num">${r.outcomes[secondMetric(d)] !== undefined ? fmt(r.outcomes[secondMetric(d)], 1) : ''}</td>
       <td>${r.feasible === true ? '<span class="good">yes</span>' : r.feasible === false ? '<span class="badc">NO</span>' : ''}</td><td class="num">${r.attempts}</td>
-      <td>${r.iteration ? `<span class="chip model">opt ${r.iteration}</span>` : ''}</td>
+      <td>${sourceChip(r)}</td>
       <td>${r.error ? `<span class="badc" title="${esc(r.error)}">${esc(r.error.slice(0, 60))}</span>` : ''}${r.diagnostics_url ? ` <a class="dim" href="${esc(r.diagnostics_url)}" target="_blank" title="run diagnostics">diag</a>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+    $('#srcf')?.addEventListener('change', (e) => { srcFilter = e.target.value; draw(); });
     $('#run')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/execute`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
     $('#cancel')?.addEventListener('click', async () => { await api('POST', `/api/experiments/${id}/cancel`); draw(); });
     $('#retry')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/retry`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
@@ -365,10 +370,27 @@ function modelSummary(fx) {
     ${quad ? `<h3>Squared terms</h3><table><thead><tr><th>Term</th><th class="num">Coef.</th><th class="num">p</th></tr></thead><tbody>${quad}</tbody></table>` : ''}`;
 }
 
+/* Run extra: sufficiency card (insufficient / running / sufficient). Append-only: only new runs are added. */
+function extraCard(s) {
+  const run = s.status === 'running', n = s.valid_observations, t = s.target_observations;
+  const why = { budget_exhausted: 'The run budget is used up before the model became estimable. Run extra never raises the budget.', cancelled: 'Stopped. Completed runs were kept; you can run extra again.',
+    failed: `Stopped: ${esc(s.error || 'unknown error')}`, integrity_error: `Stopped: ${esc(s.error || 'original data changed')}. The result is not trusted.` }[s.status];
+  const head = s.sufficient ? ['Sufficient', 'good'] : run ? ['Generating additional setups', ''] : ['Insufficient', 'bad'];
+  const body = s.sufficient
+    ? `All pairwise interactions are estimable: full-rank model, ${s.residual_df} residual degrees of freedom.`
+    : run ? `Batch ${s.batch} · ${s.completed_extra_runs} extra run(s) done${s.failed_extra_runs ? `, ${s.failed_extra_runs} failed (not counted)` : ''}, ${s.queued_runs} queued · budget left ${s.remaining_budget}`
+    : (why ? `<span class="badc">${why}</span><br>` : '') + (s.missing || []).map(esc).join('<br>');
+  return `<div class="panel" id="extra-card"><div class="row"><div><span class="dim">Analysis quality</span><h2 style="margin:2px 0" class="${head[1]}">${head[0]}</h2></div><span class="spacer"></span>
+    <div style="text-align:right"><b style="font-size:1.6em">${n} / ${t}</b><br><span class="dim">valid observations for the pairwise model</span></div></div>
+    ${progress(Math.min(n, t), t)}<p class="hint">${body}</p>
+    <div class="row">${run ? '<button class="btn" id="stop-extra">Stop</button>' : s.sufficient ? '' : `<button class="btn primary" id="run-extra" ${s.can_run_extra ? '' : 'disabled'}>Run extra</button>`}
+    <span class="dim">${s.sufficient ? '' : `Adds random, previously untested setups in batches of ${s.batch_size} until the model is estimable; existing runs are never changed. ${s.remaining_budget} run slot(s) left.`}</span></div></div>`;
+}
+
 async function viewAnalysis(id) {
   const d = await api('GET', `/api/experiments/${id}`);
   view().innerHTML = expHeader(d, 'analysis') + `<div class="panel"><div class="row"><div><label for="alpha">Significance level</label><select id="alpha" style="width:auto"><option>0.01</option><option selected>0.05</option><option>0.10</option></select></div>
-    <label style="margin:18px 0 0"><input type="checkbox" id="boot"> bootstrap intervals</label><button class="btn primary" id="rerun" style="margin-top:14px">Run analysis</button><span class="dim" id="busy"></span></div></div><div id="res"></div>`;
+    <label style="margin:18px 0 0"><input type="checkbox" id="boot"> bootstrap intervals</label><button class="btn primary" id="rerun" style="margin-top:14px">Run analysis</button><span class="dim" id="busy"></span></div></div><div id="extra"></div><div id="res"></div>`;
   const run = async () => {
     $('#busy').textContent = ' analysing…'; $('#res').innerHTML = '';
     try {
@@ -394,7 +416,23 @@ async function viewAnalysis(id) {
 `;
     } catch (e) { $('#busy').textContent = ''; $('#res').innerHTML = errorsBox(e); }
   };
+  const drawExtra = async () => {
+    const el = $('#extra'); if (!el) { clearInterval(pollTimer); return null; }
+    const s = await api('GET', `/api/experiments/${id}/run-extra/status`);
+    el.innerHTML = extraCard(s);
+    $('#run-extra')?.addEventListener('click', async (e) => {
+      e.target.disabled = true;  // a double click must not start two jobs
+      try { await api('POST', `/api/experiments/${id}/run-extra`, { batch_size: 4 }); toast('Additional random runs started', true); watchExtra(); } catch (err) { toast(err.message); }
+      drawExtra();
+    });
+    $('#stop-extra')?.addEventListener('click', async (e) => { e.target.disabled = true; try { await api('POST', `/api/experiments/${id}/run-extra/cancel`); } catch (err) { toast(err.message); } });
+    return s;
+  };
+  const watchExtra = () => poll(async () => {
+    try { const s = await drawExtra(); if (s && s.status !== 'running') { clearInterval(pollTimer); d.counts.completed = Math.max(d.counts.completed, s.valid_observations); run(); } } catch (_) {}
+  }, 1500);
   $('#rerun').addEventListener('click', run);
+  drawExtra().then((s) => { if (s && s.status === 'running') watchExtra(); }).catch(() => {});
   if (d.counts.completed) run(); else $('#res').innerHTML = '<div class="note">No completed runs yet. <a href="#/e/' + esc(id) + '/runs">Open the run monitor</a>.</div>';
 }
 

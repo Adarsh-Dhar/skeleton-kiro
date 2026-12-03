@@ -131,7 +131,8 @@ def test_pyproject_ruff_has_no_e702_exemptions_left():
         assert not {pat for pat, rules in table.items() if "E702" in rules}
 # ----------------------------------------------------------------------------- restored routes with a stub lab (5.1, 5.2)
 ASYNC_METHODS = {"startup", "shutdown", "cancel", "analyse", "recommendation", "delete",
-                 "optimise_suggest", "optimise_apply", "report", "report_html"}
+                 "optimise_suggest", "optimise_apply", "report", "report_html",
+                 "run_extra_start", "run_extra_status", "run_extra_cancel"}
 TEXT_METHODS = {"csv_export", "csv_notice", "report_html"}
 
 
@@ -177,6 +178,9 @@ REQUESTS = {  # (method, route template) -> (concrete url, json body)
     ("GET", "/api/experiments/{exp_id}/recommendation"): (f"{EXP}/recommendation", None),
     ("POST", "/api/experiments/{exp_id}/optimise/suggest"): (f"{EXP}/optimise/suggest", None),
     ("POST", "/api/experiments/{exp_id}/optimise/apply"): (f"{EXP}/optimise/apply", None),
+    ("POST", "/api/experiments/{exp_id}/run-extra"): (f"{EXP}/run-extra", None),
+    ("GET", "/api/experiments/{exp_id}/run-extra/status"): (f"{EXP}/run-extra/status", None),
+    ("POST", "/api/experiments/{exp_id}/run-extra/cancel"): (f"{EXP}/run-extra/cancel", None),
     ("GET", "/api/experiments/{exp_id}/optimise/history"): (f"{EXP}/optimise/history", None),
     ("GET", "/api/experiments/{exp_id}/report"): (f"{EXP}/report", None),
     ("GET", "/api/experiments/{exp_id}/report.json"): (f"{EXP}/report.json", None),

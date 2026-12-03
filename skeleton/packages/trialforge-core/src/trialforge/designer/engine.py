@@ -506,6 +506,45 @@ class ExperimentDesigner:
         return pts, info
 
     # ------------------------------------------------------- sequential
+    def random_extension(
+        self,
+        spec: ExperimentSpec,
+        existing_runs: list[Run],
+        count: int,
+        seed: int,
+        *,
+        max_attempts_per_run: int = 200,
+    ) -> list[dict[str, Any]]:
+        """``count`` distinct, unseen, feasible configurations drawn independently and uniformly over the factor domains.
+
+        Continuous factors: uniform on [lower, upper]. Discrete/categorical: uniform over ``values``. Duplicates of any existing
+        run (any status) or of each other are rejected; infeasible points (factor domain, input constraints) are rejected.
+        Reproducible for a given ``seed``. Raises ``DesignError`` when ``count`` points cannot be found.
+        """
+        rng = random.Random(seed)
+
+        def key(cfg: dict[str, Any]) -> tuple:
+            return tuple(sorted((k, round(v, 9) if isinstance(v, float) else v) for k, v in cfg.items()))
+
+        seen = {key(r.configuration) for r in existing_runs}
+        out: list[dict[str, Any]] = []
+        attempts = 0
+        while len(out) < count and attempts < max(1, count) * max_attempts_per_run:
+            attempts += 1
+            cfg: dict[str, Any] = {}
+            for f in spec.factors:
+                if f.factor_type == "continuous":
+                    cfg[f.name] = rng.uniform(f.lower, f.upper)
+                else:
+                    cfg[f.name] = rng.choice(f.values)
+            if key(cfg) in seen or not all(f.accepts(cfg[f.name]) for f in spec.factors) or not self._feasible(spec, cfg):
+                continue
+            seen.add(key(cfg))
+            out.append(cfg)
+        if len(out) < count:
+            raise DesignError(f"could only find {len(out)} of {count} unseen feasible configurations after {attempts} attempts")
+        return out
+
     def sequential(
         self,
         spec: ExperimentSpec,
@@ -514,6 +553,7 @@ class ExperimentDesigner:
         *,
         iteration: int = 1,
         source: str = "optimizer",
+        extra_metadata: dict[str, Any] | None = None,
     ) -> DesignPlan:
         """Create a plan of *new* runs appended after the existing ones.
 
@@ -541,7 +581,7 @@ class ExperimentDesigner:
                     configuration=dict(cfg),
                     order=order,
                     coded=self._coded(spec, cfg),
-                    metadata={"sequential_iteration": iteration, "source": source},
+                    metadata={"sequential_iteration": iteration, "source": source, **(extra_metadata or {})},
                 )
             )
         control = result.plan.control_configuration if result else self.control_for(spec)
