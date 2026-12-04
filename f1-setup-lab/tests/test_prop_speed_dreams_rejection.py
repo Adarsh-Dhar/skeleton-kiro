@@ -94,7 +94,8 @@ def test_invalid_configurations_are_rejected_without_side_effects(data) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         mapping = _build(root)
-        refs = {**mapping.discovered_parameters(CAR), **mapping.mapped_factors(CAR)}
+        refs = {k: v for k, v in {**mapping.discovered_parameters(CAR), **mapping.mapped_factors(CAR)}.items()
+                if _SPECS[k].experimental}  # fixed vehicle properties are rejected separately, never as range offenders
         kinds = data.draw(_bad_configs(sorted(refs)))
 
         config: dict[str, float] = {}

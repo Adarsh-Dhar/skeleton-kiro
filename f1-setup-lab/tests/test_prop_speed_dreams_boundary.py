@@ -75,8 +75,9 @@ def _bounds(refs: dict, name: str) -> tuple[float, float]:
 def test_values_equal_to_min_or_max_are_accepted(data) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         mapping = _build(Path(tmp))
-        refs = {**mapping.discovered_parameters(CAR), **mapping.mapped_factors(CAR)}
-        assert refs, "fixture car exposes no parameters"
+        refs = {k: v for k, v in {**mapping.discovered_parameters(CAR), **mapping.mapped_factors(CAR)}.items()
+                if _SPECS[k].experimental}  # fixed vehicle properties are never valid configuration factors
+        assert refs
         names = data.draw(st.lists(st.sampled_from(sorted(refs)), unique=True, min_size=1, max_size=len(refs)))
         config = {n: _bounds(refs, n)[data.draw(st.integers(0, 1))] for n in names}
         validate_configuration(CAR, config, mapping)  # must not raise
@@ -85,7 +86,8 @@ def test_values_equal_to_min_or_max_are_accepted(data) -> None:
 def test_every_parameter_accepts_both_of_its_bounds() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         mapping = _build(Path(tmp))
-        refs = {**mapping.discovered_parameters(CAR), **mapping.mapped_factors(CAR)}
+        refs = {k: v for k, v in {**mapping.discovered_parameters(CAR), **mapping.mapped_factors(CAR)}.items()
+                if _SPECS[k].experimental}
         assert refs
         for name in refs:
             for bound in _bounds(refs, name):

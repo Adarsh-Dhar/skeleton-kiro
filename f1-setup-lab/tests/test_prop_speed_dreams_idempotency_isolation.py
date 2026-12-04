@@ -30,7 +30,9 @@ LAPS = 2
 _MODEL_XML = (
     '<?xml version="1.0"?>\n<params name="T" type="template">\n'
     '<section name="Aerodynamics"><attnum name="front Clift" min="0" max="1" val="0.2"/>'
-    '<attnum name="rear Clift" min="0" max="1" val="0.3"/></section>\n</params>\n'
+    '<attnum name="rear Clift" min="0" max="1" val="0.3"/></section>\n'
+    '<section name="Brake System"><attnum name="front-rear brake repartition" min="0" max="1" val="0.5"/></section>\n'
+    "</params>\n"
 )
 _RACEMAN_XML = (
     '<?xml version="1.0"?>\n<params name="Practice">\n'
@@ -42,7 +44,7 @@ _RACEMAN_XML = (
 
 _run_ids = st.lists(st.from_regex(r"[a-z][a-z0-9-]{0,10}", fullmatch=True), min_size=1, max_size=5, unique=True)
 _values = st.floats(0.0, 1.0, allow_nan=False)
-_configs = st.fixed_dictionaries({"front_clift": _values, "rear_clift": _values})
+_configs = st.fixed_dictionaries({"brake_balance": _values})  # front/rear Clift are fixed properties: never valid factors
 
 
 def _build(root: Path) -> SpeedDreamsAdapter:
@@ -113,7 +115,7 @@ def test_property_4_concurrent_runs_share_no_mutable_state(run_ids, data) -> Non
             assert run_dir.name == rid and run_dir.parent == adapter.runs_root / "exp-1"
             # The run's private car file holds this run's configuration and no other run's.
             car_file = run_dir / "datadir" / "cars" / "models" / CAR / f"{CAR}.xml"
-            written = adapter.mapping.read_setup_file(CAR, car_file, factors=("front_clift", "rear_clift"))
+            written = adapter.mapping.read_setup_file(CAR, car_file, factors=("brake_balance",))
             assert written == configs[rid]
             # The result file was produced inside the run's own directory.
             assert list((run_dir / "localdir" / "results").rglob("results-*.xml"))

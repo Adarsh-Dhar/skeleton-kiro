@@ -155,6 +155,24 @@ async def test_7_12_invalid_configuration_is_not_retryable_and_starts_nothing(tm
     _no_run_started(tmp_path, runner)
 
 
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("mass", 1200.0),
+        ("cx", 0.3),
+        ("front_clift", 0.5),
+        ("rear_clift", 0.5),
+    ],
+)
+async def test_fixed_property_rejected_before_simulator(tmp_path: Path, name: str, value: float) -> None:
+    runner = FakeRunner()
+    adapter = _adapter(tmp_path, runner)
+    with pytest.raises(AdapterError, match=f"fixed vehicle property '{name}'"):
+        await adapter.execute_run(_ctx(run_id="fixed-property-test", config={name: value}))
+    assert runner.started == []
+    assert not (tmp_path / "runs").exists()
+
+
 # -- Requirements 6.1, 6.2, 6.6, 6.7, 6.8 -------------------------------------------------------------
 
 async def test_one_lap_time_per_lap_with_unit_and_lap_number(tmp_path: Path) -> None:

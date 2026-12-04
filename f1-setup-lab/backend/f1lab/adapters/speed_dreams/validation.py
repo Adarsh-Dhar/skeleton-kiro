@@ -32,6 +32,16 @@ def validate_configuration(car: str, config: Mapping[str, float], mapping: Facto
         if spec is None:
             problems.append(f"unknown parameter '{name}' (value {value!r})")
             continue
+        # Fixed vehicle properties are not experimental
+        # setup adjustments.
+        if not spec.experimental:
+            problems.append(
+                f"fixed vehicle property '{name}' is not "
+                "an adjustable setup parameter and cannot "
+                f"be used as an experiment factor "
+                f"(value {value!r})"
+            )
+            continue
         ref = refs.get(name)
         if ref is None:
             problems.append(f"unmapped factor '{name}' (value {value!r})")

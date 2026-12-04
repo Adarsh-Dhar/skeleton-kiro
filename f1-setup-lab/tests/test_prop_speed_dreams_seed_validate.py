@@ -118,9 +118,9 @@ def test_seed_is_a_pure_function_of_run_id(run_id: str) -> None:
     run_id=_run_ids,
     track_a=st.sampled_from(TRACKS), track_b=st.sampled_from(TRACKS),
     laps_a=st.integers(1, 4), laps_b=st.integers(1, 4),
-    mass=st.floats(1000, 2000),
+    pressure=st.floats(22.5, 57.0),
 )  # fmt: skip
-def test_executed_seed_ignores_everything_but_run_id(run_id, track_a, track_b, laps_a, laps_b, mass) -> None:
+def test_executed_seed_ignores_everything_but_run_id(run_id, track_a, track_b, laps_a, laps_b, pressure) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         mapping = _install(root)
@@ -130,7 +130,7 @@ def test_executed_seed_ignores_everything_but_run_id(run_id, track_a, track_b, l
         async def go():
             ra = await a.execute_run(ExecutionContext(experiment_id="e1", run_id=run_id, configuration={}))
             rb = await b.execute_run(
-                ExecutionContext(experiment_id="e2", run_id=run_id, configuration={"mass": mass}, random_seed=7)
+                ExecutionContext(experiment_id="e2", run_id=run_id, configuration={"tyre_pressure_psi": pressure}, random_seed=7)
             )
             return ra, rb
 
@@ -187,7 +187,8 @@ def test_validate_accepts_boundary_values(data) -> None:
         mapping = _install(root)
         runner = FakeRunner()
         adapter = _adapter(root, mapping, runner)
-        refs = {**mapping.discovered_parameters(CAR), **mapping.mapped_factors(CAR)}
+        refs = {k: v for k, v in {**mapping.discovered_parameters(CAR), **mapping.mapped_factors(CAR)}.items()
+                if _SPECS[k].experimental}
         names = data.draw(st.lists(st.sampled_from(sorted(refs)), unique=True, min_size=1, max_size=len(refs)))
         config = {n: _bounds(refs, n)[data.draw(st.integers(0, 1))] for n in names}
         asyncio.run(adapter.validate(config))  # must not raise

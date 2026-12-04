@@ -13,6 +13,7 @@ node_modules/
 .run/
 data/trialforge.db*
 data/backups/
+backups/
 .DS_Store
 data
 .env

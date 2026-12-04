@@ -59,6 +59,21 @@ def test_creates_speed_dreams_spec_with_mapped_factors(lab):
     assert isinstance(lab.registry.get(spec.adapter_name), SpeedDreamsAdapter)
 
 
+def test_zero_width_mapped_factor_is_excluded(tmp_path, db_path):
+    data = make_datadir(tmp_path)
+    setup = data / "cars" / "models" / CAR / f"{CAR}.xml"
+    setup.write_text(
+        setup.read_text().replace(
+            '<attnum name="xpos" val="1.22"/>',
+            '<attnum name="xpos" val="1.22"/>\n\t\t<attnum name="wing angle" unit="deg" min="0" max="0" val="0"/>',
+            1,
+        )
+    )
+    lab = LabService(db_path, data_dir=str(tmp_path), speed_dreams_runner=FakeRunner(), speed_dreams_datadir=data)
+    d = lab.create(request(experiment_id="sd-zero-width"))
+    assert {f["name"] for f in d["factors"]} == {"tyre_pressure_psi", "suspension"}  # front_wing is [0, 0]: not adjustable
+
+
 def test_synthetic_mode_is_rejected(lab):
     from pydantic import ValidationError
 

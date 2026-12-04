@@ -451,9 +451,16 @@ class LabService:
         factors = []
         for name, ref in mapped.items():
             lo, hi = (from_sim_unit(v, _SD_APP_UNITS[name], ref.unit) for v in (ref.min, ref.max))
+            # Exclude fixed or invalid ranges.
+            if not (
+                math.isfinite(lo)
+                and math.isfinite(hi)
+                and lo < hi
+            ):
+                continue
             factors.append(Factor(name=name, factor_type="continuous", lower=lo, upper=hi, unit=_SD_APP_UNITS[name], default=round((lo + hi) / 2, 6)))
         if len(factors) < 2:
-            raise ValueError(f"car '{opts['car']}' offers fewer than two adjustable factors ({sorted(mapped)}); choose another car")
+            raise ValueError(f"car '{opts['car']}' offers fewer than two adjustable mapped factors; choose another car")
         discovered = fm.discovered_parameters(opts["car"])
         for name in getattr(req, "extra_parameters", None) or []:
             ref = discovered.get(name)
@@ -472,7 +479,7 @@ class LabService:
             factors=factors, objectives=[Objective(metric="lap_time", direction="minimize")],
             measurement_definitions=measurement_definitions(), design_method=method, design_options=options,
             adapter_name=ADAPTER_PREFIX + exp_id, run_budget=d.run_budget, random_seed=d.seed,
-            execution=ExecutionPolicy(max_retries=req.simulator.max_retries, max_concurrency=2, run_timeout_seconds=DEFAULT_RUN_TIMEOUT_S),
+            execution=ExecutionPolicy(max_retries=req.simulator.max_retries, max_concurrency=1, run_timeout_seconds=DEFAULT_RUN_TIMEOUT_S),
             metadata={"app": "f1-setup-lab", "synthetic": False, "mode": SPEED_DREAMS_MODE, **opts,
                       "estimated_minutes": estimated_minutes(d.run_budget, laps), "design_settings": self.design_settings_applied(req)},
         )  # fmt: skip

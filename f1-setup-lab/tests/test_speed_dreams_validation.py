@@ -29,17 +29,30 @@ def datadir(tmp_path: Path) -> Path:
 
 
 def test_accepts_min_and_max(datadir: Path) -> None:
-    validate_configuration(CAR, {"suspension": 10.0, "mass": 2500}, datadir)
-    validate_configuration(CAR, {"suspension": 90.0, "mass": 800}, datadir)
+    validate_configuration(CAR, {"suspension": 10.0}, datadir)
+    validate_configuration(CAR, {"suspension": 90.0}, datadir)
     validate_configuration(CAR, {}, datadir)
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("mass", 1200.0),
+        ("cx", 0.3),
+        ("front_clift", 0.5),
+        ("rear_clift", 0.5),
+    ],
+)
+def test_rejects_fixed_vehicle_properties(datadir: Path, name: str, value: float) -> None:
+    with pytest.raises(AdapterError, match=f"fixed vehicle property '{name}'"):
+        validate_configuration(CAR, {name: value}, datadir)
 
 
 def test_rejects_out_of_range_naming_every_offender(datadir: Path) -> None:
     with pytest.raises(AdapterError) as err:
-        validate_configuration(CAR, {"suspension": 9.9, "mass": 2501, "tyre_pressure_psi": 30.0}, datadir)
+        validate_configuration(CAR, {"suspension": 9.9, "tyre_pressure_psi": 60.0}, datadir)
     msg = str(err.value)
-    assert "'suspension' value 9.9" in msg and "'mass' value 2501" in msg
-    assert "tyre_pressure_psi" not in msg  # 30 PSI = 206.8 kPa, in range
+    assert "'suspension' value 9.9" in msg and "'tyre_pressure_psi' value 60.0" in msg
 
 
 def test_rejects_unknown_and_unmapped(datadir: Path) -> None:
