@@ -78,6 +78,15 @@ class ExperimentRequest(BaseModel):
         return self
 
 
+class ExperimentAuditRequest(ExperimentRequest):
+    """Pre-creation audit of an experiment draft. Read-only: creates nothing and consumes no run budget.
+
+    ``smoke_test`` adds one disposable simulator session (stock setup, temporary run directory) to prove
+    the car/track/driver combination can complete a lap before any experiment exists."""
+
+    smoke_test: bool = False
+
+
 class AnalysisRequest(BaseModel):
     alpha: float = Field(0.05, gt=0, lt=0.5)
     bootstrap: bool = False

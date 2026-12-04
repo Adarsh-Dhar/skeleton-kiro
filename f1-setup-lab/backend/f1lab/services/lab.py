@@ -16,6 +16,7 @@ import math
 import os
 import random
 import shutil
+import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -54,6 +55,7 @@ from f1lab.adapters.speed_dreams.factor_mapping import (
 from f1lab.adapters.speed_dreams.result_parser import LAP_TIME_UNIT, TOP_SPEED_UNIT
 from f1lab.adapters.speed_dreams.runner import RealRunner, Runner
 from f1lab.adapters.speed_dreams.status import SimulatorStatus, SimulatorStatusProbe
+from f1lab.adapters.speed_dreams.validation import validate_configuration
 from f1lab.adapters.speed_dreams_adapter import DEFAULT_RUN_TIMEOUT_S, SUPPORTED_SESSION_TYPES, SpeedDreamsAdapter
 from f1lab.api.schemas import ExperimentRequest
 from f1lab.provenance import SD_FACTOR_LABELS, label_for, notice_for
@@ -162,6 +164,17 @@ class NotFound(KeyError):
 
 class Conflict(RuntimeError):
     pass
+
+
+class PreflightError(Exception):
+    """Experiment creation refused by the pre-creation audit.
+
+    ``issues`` uses the API's ``{field, message}`` shape so the route can return them like a
+    request-validation failure; the experiment is never created and no run budget is consumed."""
+
+    def __init__(self, issues: list[dict[str, str]]) -> None:
+        self.issues = issues
+        super().__init__("; ".join(i["message"] for i in issues))
 
 
 def per_run_seconds(laps: int) -> int:
@@ -325,6 +338,14 @@ class LabService:
 
     async def _probe_and_cache(self, timeout_s: float = STARTUP_PROBE_SECONDS) -> SimulatorStatus:
         status = await asyncio.to_thread(self.status_probe.check, timeout_s)
+        self.simulator_status = status
+        for adapter in self._sd_adapters:
+            adapter.sim_status = status
+        return status
+
+    def _probe_now(self) -> SimulatorStatus:
+        """Synchronous variant of ``_probe_and_cache`` for callers that cannot await (``create``)."""
+        status = self.status_probe.check(STARTUP_PROBE_SECONDS)
         self.simulator_status = status
         for adapter in self._sd_adapters:
             adapter.sim_status = status
@@ -515,6 +536,239 @@ class LabService:
             "run_budget_max": max_run_budget(laps, self.max_experiment_seconds), "estimated_minutes": estimated_minutes(run_budget, laps),
         }  # fmt: skip
 
+    # ------------------------------------------------------------------ pre-creation audit
+    @staticmethod
+    def _audit_check(checks: list[dict[str, Any]], cid: str, level: str, field: str, message: str,
+                     suggestion: str | None = None) -> None:
+        check = {"id": cid, "level": level, "field": field, "message": message}
+        if suggestion:
+            check["suggestion"] = suggestion
+        checks.append(check)
+
+    def _audit_checks(self, req: ExperimentRequest) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        """Every read-only check an experiment draft must pass, as ``(checks, design_summary)``.
+
+        Nothing is created and no Speed Dreams session is started: the design is generated in memory
+        (``ExperimentDesigner.design`` persists nothing) and the generated configurations are validated
+        against the car's declared ranges without writing a Setup_File. Levels: ``error`` blocks
+        creation, ``warning`` and ``info`` are reported only."""
+        checks: list[dict[str, Any]] = []
+        add = lambda cid, level, field, message, suggestion=None: self._audit_check(  # noqa: E731
+            checks, cid, level, field, message, suggestion
+        )
+        opts = {k: getattr(req, k, None) for k in ("car", "track", "ai_driver", "session_type", "laps")}
+        d = req.design
+
+        # -- engine installation (the cached probe; it never starts a session)
+        st = self.simulator_status
+        view = self.simulator_status_view(st)
+        installed = st is not None and st.installed
+        if st is None:
+            add("simulator", "error", "simulator", "the engine has not been checked yet",
+                "run the simulator status check and try again")
+        elif not installed:
+            add("simulator", "error", "simulator",
+                f"the engine is not available: {st.reason or 'unknown reason'}",
+                f"see {self.INSTALL_INSTRUCTIONS} for installation")
+        else:
+            add("simulator", "info", "simulator", f"{st.version} at {st.executable_path}")
+
+        # -- session options must name things the installation actually has
+        if installed:
+            for key, list_key, noun in (("car", "cars", "car"), ("track", "tracks", "track"),
+                                        ("ai_driver", "ai_drivers", "AI driver")):
+                items, val = view[list_key], opts[key]
+                if not val:
+                    add("session_options", "error", key, f"a {noun.lower()} is required",
+                        "select one from the installation")
+                elif not items:
+                    add("session_options", "error", key,
+                        f"the installation lists no {noun.lower()}s; the data directory may be incomplete",
+                        "check the installation or set SPEED_DREAMS_DATADIR")
+                elif val not in items:
+                    shown = ", ".join(items[:8]) + ("…" if len(items) > 8 else "")
+                    add("session_options", "error", key, f"{noun} '{val}' is not in this installation",
+                        f"available: {shown}")
+            types = view["session_types"]
+            if not types:
+                add("session_options", "error", "session_type",
+                    "no supported session template was found in the installation",
+                    "check the installation or set SPEED_DREAMS_DATADIR")
+            elif opts["session_type"] not in types:
+                add("session_options", "error", "session_type",
+                    f"session type '{opts['session_type']}' is not available",
+                    f"available: {', '.join(types)}")
+            elif opts["session_type"] == "practice":
+                add("session", "info", "session_type", "only practice sessions are supported")
+        if installed and not any(c["id"] == "session_options" and c["level"] == "error" for c in checks):
+            add("session_options", "info", "session",
+                f"car '{opts['car']}', track '{opts['track']}', AI driver '{opts['ai_driver']}' "
+                f"and session type '{opts['session_type']}' are all in this installation")
+
+        # -- the car's setup file: adjustable factors and the requested extra parameters
+        fm = None
+        mapped: dict[str, Any] = {}
+        discovered: dict[str, Any] = {}
+        if opts["car"]:
+            try:
+                fm = FactorMapping(self._resolve_speed_dreams_datadir())
+                mapped = fm.mapped_factors(opts["car"])
+                discovered = fm.discovered_parameters(opts["car"])
+            except Exception as exc:  # noqa: BLE001 - an unreadable Setup_File is an audit error, not a crash
+                add("car_setup", "error", "car",
+                    f"cannot read the setup file of car '{opts['car']}': {exc}")
+        if fm is not None:
+            def adjustable(name: str, ref) -> bool:
+                lo, hi = (from_sim_unit(v, _SD_APP_UNITS[name], ref.unit) for v in (ref.min, ref.max))
+                return lo < hi
+
+            usable = {n: r for n, r in mapped.items() if adjustable(n, r)}
+            if len(usable) < 2:
+                add("car_setup", "error", "car",
+                    f"car '{opts['car']}' has fewer than two adjustable setup parameters",
+                    "choose another car")
+            absent = [s.name for s in MAPPED_FACTOR_SPECS if s.name not in usable]
+            if absent:
+                add("car_setup", "info", "car",
+                    f"car '{opts['car']}' has no adjustable {', '.join(absent)}; "
+                    "those factors are unavailable for it")
+            for name in req.extra_parameters or []:
+                spec = _DISC_SPECS.get(name)
+                ref = discovered.get(name)
+                if spec is None:
+                    add("factors", "error", "extra_parameters", f"unknown discovered parameter '{name}'")
+                elif not spec.experimental:
+                    add("factors", "error", "extra_parameters",
+                        f"'{name}' is a fixed vehicle property, not an adjustable setup parameter")
+                elif ref is None or not adjustable(name, ref):
+                    add("factors", "error", "extra_parameters",
+                        f"car '{opts['car']}' has no adjustable discovered parameter '{name}'")
+
+        # -- run budget against the maximum experiment duration
+        try:
+            validate_run_budget(d.run_budget, opts["laps"], self.max_experiment_seconds)
+        except (TypeError, ValueError) as exc:
+            add("run_budget", "error", "design.run_budget", str(exc))
+
+        # -- the design itself: spec, SDK validation, generated plan, per-configuration ranges.
+        #    Skipped when the engine is known to be unavailable: build_spec would only repeat the
+        #    simulator error. A never-checked status (None) still lets the build run.
+        design = None
+        if all(opts.values()) and (st is None or st.installed):
+            spec = plan = adapter = None
+            try:
+                spec = self.build_spec(req, "audit-" + uuid.uuid4().hex[:8])
+            except Exception as exc:  # noqa: BLE001
+                add("design", "error", "design", f"the experiment cannot be built: {exc}")
+            if spec is not None:
+                try:
+                    adapter = self._speed_dreams_adapter(spec)
+                    self.registry.register(adapter)
+                    self.svc.validate(spec)
+                    plan = self.svc.designer.design(spec)  # in memory only; nothing is persisted
+                except Exception as exc:  # noqa: BLE001
+                    add("design", "error", "design", f"the experiment design cannot be generated: {exc}")
+                finally:
+                    if adapter is not None:
+                        self.registry.unregister(adapter.metadata.name)
+            if plan is not None:
+                offenders = []
+                if fm is not None:
+                    for run in plan.runs:
+                        try:
+                            validate_configuration(opts["car"], run.configuration, fm)
+                        except Exception as exc:  # noqa: BLE001
+                            offenders.append(f"{run.run_id}: {exc}")
+                if offenders:
+                    shown = "; ".join(offenders[:3]) + (f"; … and {len(offenders) - 3} more" if len(offenders) > 3 else "")
+                    add("configurations", "error", "design",
+                        f"{len(offenders)} of {len(plan.runs)} generated setups are outside the car's declared parameter ranges",
+                        shown)
+                design = {"method": plan.method, "runs_planned": len(plan.runs), "run_budget": spec.run_budget,
+                          "estimated_minutes": estimated_minutes(len(plan.runs), spec.metadata["laps"]),
+                          "factors": [f.name for f in spec.factors]}  # fmt: skip
+                add("design", "info", "design",
+                    f"design generates {len(plan.runs)} run(s) with method '{plan.method}'")
+
+        # -- limitations every draft is subject to
+        add("feasibility", "warning", "design",
+            "the declared parameter ranges do not guarantee that every generated setup can complete a lap",
+            "the simulator can fail a session that still exits 0; run the optional smoke test or calibrate the car's safe ranges first")
+        add("measurements", "info", "",
+            "runs report lap time and top speed only; sector times, stability and tyre degradation are not measured")
+        add("seed", "info", "design.seed",
+            "the design seed reproduces the generated setups; Speed Dreams has no seed parameter, so identical "
+            "results are only expected for the same configuration")
+        return checks, design
+
+    async def _smoke_test(self, req: ExperimentRequest) -> dict[str, Any]:
+        """One disposable simulator session with the stock setup, in a temporary run directory.
+
+        Creates no experiment and consumes no run budget; the only files written are the run
+        directory's private data tree, session config, logs and result file under a temp dir."""
+        datadir = self._resolve_speed_dreams_datadir()
+        laps = max(1, min(int(req.laps), 3))
+        runs_root = Path(tempfile.mkdtemp(prefix="f1-setup-lab-smoke-"))
+        adapter = SpeedDreamsAdapter(
+            "f1-sim/smoke-test",
+            runner=self.speed_dreams_runner,
+            factor_mapping=FactorMapping(datadir),
+            runs_root=runs_root,
+            car=req.car, track=req.track, laps=laps,
+            ai_driver=req.ai_driver, session_type=req.session_type or "practice",
+            status=self.simulator_status, run_timeout_seconds=DEFAULT_RUN_TIMEOUT_S,
+        )  # fmt: skip
+        ctx = ExecutionContext(
+            experiment_id="smoke-test", run_id="smoke-1", configuration={},
+            metadata={"requested_metrics": ["lap_time", "top_speed"]},
+            attempt=1, idempotency_key="smoke-test-1",
+        )  # fmt: skip
+        try:
+            resp = await adapter.execute_run(ctx)
+        except Exception as exc:  # noqa: BLE001 - the failure itself is the audit finding
+            return {"ran": True, "completed_lap": False, "laps": laps, "error": str(exc),
+                    "failure_kind": getattr(exc, "failure_kind", None) or failure_class(str(exc)),
+                    "run_dir": str(runs_root)}  # fmt: skip
+        lap_times = [m.value for m in resp.measurements if m.metric == "lap_time"]
+        top = next((m.value for m in resp.measurements if m.metric == "top_speed"), None)
+        return {"ran": True, "completed_lap": True, "laps": laps,
+                "best_lap_time": min(lap_times) if lap_times else None, "top_speed": top,
+                "run_dir": resp.metadata.get("run_dir") or str(runs_root)}  # fmt: skip
+
+    async def experiment_audit(self, req: ExperimentRequest, *, smoke_test: bool = False) -> dict[str, Any]:
+        """The pre-creation audit report: every issue and warning for an experiment draft.
+
+        Read-only by default; ``smoke_test`` adds one disposable simulator session. Creates no
+        experiment record and consumes no run budget."""
+        if self.simulator_status is None:
+            await self.check_simulator_status()
+        checks, design = self._audit_checks(req)
+        smoke = None
+        if smoke_test:
+            if any(c["level"] == "error" for c in checks):
+                smoke = {"ran": False, "reason": "the audit has failing checks; fix them before a simulator smoke test"}
+                self._audit_check(checks, "smoke_test", "info", "smoke_test",
+                                  "smoke test skipped: the audit already found blocking problems")
+            else:
+                smoke = await self._smoke_test(req)
+                if smoke.get("completed_lap"):
+                    self._audit_check(checks, "smoke_test", "info", "smoke_test",
+                                      f"smoke test completed {smoke['laps']} lap(s) with the stock setup"
+                                      + (f"; best lap {smoke['best_lap_time']:.3f} s" if smoke.get("best_lap_time") is not None else ""))
+                else:
+                    self._audit_check(checks, "smoke_test", "error", "smoke_test",
+                                      f"smoke test failed: {smoke.get('error')}",
+                                      "the stock setup cannot complete a lap on this car/track/driver; "
+                                      "the experiment would fail the same way")
+        errors = sum(c["level"] == "error" for c in checks)
+        warnings = sum(c["level"] == "warning" for c in checks)
+        return {
+            "status": "fail" if errors else ("warn" if warnings else "pass"),
+            "created": False, "checks": checks, "design": design, "smoke_test": smoke,
+            "summary": {"errors": errors, "warnings": warnings,
+                        "infos": sum(c["level"] == "info" for c in checks)},
+        }  # fmt: skip
+
     def _build_speed_dreams_spec(self, req: ExperimentRequest, exp_id: str) -> ExperimentSpec:
         opts = {k: getattr(req, k, None) for k in ("car", "track", "ai_driver", "session_type", "laps")}
         missing = [k for k, v in opts.items() if v is None]
@@ -621,10 +875,24 @@ class LabService:
         return method, options
 
     def create(self, req: ExperimentRequest) -> dict:
-        """Validate, register the experiment's simulator, generate the design. Raises SDK ValidationError/DesignError."""
+        """Validate, register the experiment's simulator, generate the design. Raises SDK ValidationError/DesignError.
+
+        The pre-creation audit runs first: a draft with error-level findings is refused with
+        ``PreflightError`` and nothing is written."""
         exp_id = req.experiment_id or "f1-" + uuid.uuid4().hex[:8]
         if self.repo.has_experiment(exp_id) or self.repo.exists_anywhere(exp_id):
             raise Conflict(f"an experiment with id '{exp_id}' already exists")
+        if self.simulator_status is None:
+            self._probe_now()  # the audit needs a real status, not "not checked yet"
+        try:
+            checks, _ = self._audit_checks(req)
+        except Exception:  # noqa: BLE001 - a broken audit must not block creation; build_spec still validates
+            log.exception("pre-creation audit failed for experiment '%s'", exp_id)
+            checks = []
+        issues = [{"field": c["field"] or "experiment", "message": c["message"]}
+                  for c in checks if c["level"] == "error"]
+        if issues:
+            raise PreflightError(issues)
         spec = self.build_spec(req, exp_id)
         self._register_adapter(spec)
         try:

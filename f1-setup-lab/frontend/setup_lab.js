@@ -269,7 +269,9 @@ async function viewNew() {
       <div class="field"><label for="seed">Random seed</label><input id="seed" type="number" min="0" value="1"></div></div><p class="hint" id="duse"></p><p class="hint" id="sd-estimate" hidden></p></div>
     <div class="panel" id="sd-sim" hidden><h2>6 &middot; Execution</h2><div class="field"><label for="retries2">Retries on failure</label><input id="retries2" type="number" min="0" max="5" value="1"></div>
       <p class="hint">Each run launches one session; runs execute at most 2 at a time. The per-run and total time limits come from the measured session duration.</p></div>
-    <button class="btn primary" type="submit" style="width:100%;padding:12px">Generate design</button></div></form>`;
+    <div class="row"><button class="btn" type="button" id="audit-btn">Validate</button>
+    <button class="btn primary" type="submit" style="flex:1;padding:12px">Generate design</button></div>
+    <div class="panel" id="audit-panel" hidden></div></div></form>`;
   const md = () => { $('#mdesc').textContent = META.methods.find((m) => m.id === $('#method').value).description; };
   const applyControls = () => {
     const uses = META.methods.find((m) => m.id === $('#method').value).uses || [];
@@ -343,12 +345,29 @@ async function viewNew() {
   $('#car').addEventListener('change', paintCarFactors);
   ['slaps', 'budget'].forEach((id) => $(`#${id}`).addEventListener('input', paintEstimate));
   applyMode();
-  $('#f').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    if (!sdAvailable) {
-      $('#err').innerHTML = errorsBox(new ApiError(422, [{ field: 'simulator', message: `Engine is unavailable: ${(sdMode && sdMode.reason) || 'not installed'}. See ${sim.install_instructions || 'f1-setup-lab/README.md'} for installation instructions.` }]));
-      window.scrollTo(0, 0); return;
-    }
+  /* Pre-creation audit: POST /api/experiments/validate reports every issue without creating anything.
+     Generate design runs the same audit first and refuses to create when it fails (the server enforces
+     the same gate on POST /api/experiments). */
+  const auditReportHtml = (r) => {
+    const lvlChip = { error: 'failed', warning: 'queued', info: '' };
+    const rows = (r.checks || []).map((c) => `<tr><td><span class="chip ${lvlChip[c.level] || ''}">${esc(c.level)}</span></td>
+      <td class="mono dim">${esc(c.field || '')}</td>
+      <td>${esc(c.message)}${c.suggestion ? `<div class="hint">${esc(c.suggestion)}</div>` : ''}</td></tr>`).join('');
+    const smoke = r.smoke_test ? `<p class="hint">Smoke test: ${r.smoke_test.ran
+      ? (r.smoke_test.completed_lap ? `completed ${r.smoke_test.laps} lap(s) with the stock setup` : `failed — ${esc(String(r.smoke_test.error || '').slice(0, 200))}`)
+      : `skipped — ${esc(r.smoke_test.reason || '')}`}</p>` : '';
+    return `<div class="row"><h2 style="margin:0">Pre-experiment audit</h2><div class="spacer"></div>
+      <span class="chip ${r.status === 'fail' ? 'failed' : r.status === 'warn' ? 'queued' : 'completed'}">${esc(r.status)}</span></div>
+      ${r.design ? `<p class="hint">Design: ${esc(r.design.method)} &middot; ${r.design.runs_planned} planned run(s) &middot; about ${r.design.estimated_minutes} minute(s)</p>` : ''}
+      <div style="overflow:auto;max-height:280px"><table><tbody>${rows}</tbody></table></div>${smoke}
+      <p class="hint">${r.summary.errors} error(s), ${r.summary.warnings} warning(s), ${r.summary.infos} note(s). The audit creates nothing and consumes no run budget.</p>`;
+  };
+  const showAudit = (r) => {
+    const p = $('#audit-panel'); if (!p) return;
+    p.hidden = false; p.innerHTML = auditReportHtml(r);
+    p.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  const collectBody = () => {
     const body = { name: $('#name').value, hypothesis: $('#hyp').value, mode: 'speed_dreams',
       design: { method: $('#method').value, replicates: +$('#reps').value, center_points: +$('#cp').value, n_runs: +$('#nruns').value, run_budget: +$('#budget').value, seed: +$('#seed').value },
       simulator: { max_retries: +$('#retries2').value },
@@ -358,14 +377,32 @@ async function viewNew() {
     const sessionKey = { car: 'car', track: 'track', aidriver: 'ai_driver' };
     const missing = [['car', 'a car'], ['track', 'a track'], ['aidriver', 'an AI driver']]
       .filter(([id]) => !body[sessionKey[id]]);
-    if (missing.length) { $('#err').innerHTML = errorsBox(new ApiError(422, missing.map(([id, what]) => ({ field: id, message: `select ${what} from the installation` })))); window.scrollTo(0, 0); return; }
+    if (missing.length) { $('#err').innerHTML = errorsBox(new ApiError(422, missing.map(([id, what]) => ({ field: id, message: `select ${what} from the installation` })))); window.scrollTo(0, 0); return null; }
     const emptyLists = [['cars', 'cars'], ['tracks', 'tracks'], ['ai_drivers', 'AI drivers']].filter(([k]) => !(META.session_options?.[k] || []).length);
-    if (emptyLists.length) { $('#err').innerHTML = errorsBox(new ApiError(422, [{ field: 'session', message: `the installation lists no ${emptyLists.map(([, l]) => l).join(', ')}; check the installation` }])); window.scrollTo(0, 0); return; }
+    if (emptyLists.length) { $('#err').innerHTML = errorsBox(new ApiError(422, [{ field: 'session', message: `the installation lists no ${emptyLists.map(([, l]) => l).join(', ')}; check the installation` }])); window.scrollTo(0, 0); return null; }
     if (!(META.session_options?.session_types || []).includes('practice')) {
-      $('#err').innerHTML = errorsBox(new ApiError(422, [{ field: 'session', message: 'the installation has no practice session template; check the installation' }])); window.scrollTo(0, 0); return;
+      $('#err').innerHTML = errorsBox(new ApiError(422, [{ field: 'session', message: 'the installation has no practice session template; check the installation' }])); window.scrollTo(0, 0); return null;
     }
-    try { const d = await api('POST', '/api/experiments', body); toast('Design generated', true); location.hash = `#/e/${d.id}/design`; }
+    return body;
+  };
+  $('#audit-btn').addEventListener('click', async () => {
+    const body = collectBody(); if (!body) return;
+    try { showAudit(await api('POST', '/api/experiments/validate', body)); }
     catch (e) { $('#err').innerHTML = errorsBox(e); window.scrollTo(0, 0); }
+  });
+  $('#f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (!sdAvailable) {
+      $('#err').innerHTML = errorsBox(new ApiError(422, [{ field: 'simulator', message: `Engine is unavailable: ${(sdMode && sdMode.reason) || 'not installed'}. See ${sim.install_instructions || 'f1-setup-lab/README.md'} for installation instructions.` }]));
+      window.scrollTo(0, 0); return;
+    }
+    const body = collectBody(); if (!body) return;
+    try {
+      const audit = await api('POST', '/api/experiments/validate', body);
+      showAudit(audit);
+      if (audit.status === 'fail') { window.scrollTo(0, 0); return; }
+      const d = await api('POST', '/api/experiments', body); toast('Design generated', true); location.hash = `#/e/${d.id}/design`;
+    } catch (e) { $('#err').innerHTML = errorsBox(e); window.scrollTo(0, 0); }
   });
 }
 

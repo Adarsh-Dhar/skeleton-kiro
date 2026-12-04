@@ -35,6 +35,7 @@ from f1lab.api.schemas import (
     METHODS,
     AnalysisRequest,
     CalibrationRequest,
+    ExperimentAuditRequest,
     ExperimentRequest,
     RepeatabilityRequest,
     OptimiseRequest,
@@ -117,6 +118,10 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
     @app.exception_handler(TFValidationError)
     async def _tfv(_: Request, exc: Exception):
         return JSONResponse({"detail": [_issue("experiment", str(exc))]}, status_code=422)
+
+    @app.exception_handler(lab_module.PreflightError)
+    async def _preflight(_: Request, exc: Exception):
+        return JSONResponse({"detail": exc.issues}, status_code=422)
 
     @app.exception_handler(DesignError)
     async def _design(_: Request, exc: Exception):
@@ -242,6 +247,12 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
     @app.get("/api/experiments")
     def list_experiments():
         return lab.list()
+
+    @app.post("/api/experiments/validate")
+    async def validate_experiment(req: ExperimentAuditRequest):
+        """Pre-creation audit: every issue and warning for an experiment draft. Creates no experiment
+        and consumes no run budget; ``smoke_test`` adds one disposable simulator session."""
+        return await lab.experiment_audit(req, smoke_test=req.smoke_test)
 
     @app.post("/api/experiments", status_code=201)
     def create_experiment(req: ExperimentRequest):

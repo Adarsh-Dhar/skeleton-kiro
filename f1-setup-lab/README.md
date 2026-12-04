@@ -174,6 +174,7 @@ Interactive API docs: <http://127.0.0.1:8001/api/docs>. All state is in `data/tr
 |---|---|
 | `GET /api/meta`, `/api/meta/simulator-status`, `POST /api/meta/simulator-status/check`, `GET /api/meta/car-factors`, `/api/meta/run-estimate` | simulator status, cars, mapped factors, run-time estimate |
 | `GET/POST /api/experiments`, `GET/DELETE /api/experiments/{id}` | list, create, read, delete |
+| `POST /api/experiments/validate` | pre-creation audit of a draft (read-only; `smoke_test: true` adds one disposable simulator session) |
 | `POST .../execute`, `.../cancel`, `.../retry`; `GET .../runs`, `.../runs/{run}/diagnostics` | run lifecycle |
 | `POST .../analysis`, `GET .../recommendation` | statistics and recommendation |
 | `POST .../optimise/suggest`, `.../optimise/apply`; `GET .../optimise/history` | optimisation |
