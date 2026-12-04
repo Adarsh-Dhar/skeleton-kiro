@@ -85,9 +85,9 @@ class ParsedResult:
 class NoCompletedLapError(AdapterError):
     """A result file exists and parses, but records no completed lap.
 
-    Distinct from a missing or unparseable file: the session ran, the driver simply never finished a
-    lap (e.g. eliminated for "too long to finish the lap"). For a fixed configuration this is a
-    property of the setup, not an infrastructure fault.
+    Distinct from a missing or unparseable file: the session ran, but the driver never finished a
+    lap (e.g. eliminated for "too long to finish the lap"). This is usually a difficult setup, though
+    the AI driver can also fail intermittently, so callers should keep the configured retries.
     """
 
 

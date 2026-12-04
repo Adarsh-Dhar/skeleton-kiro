@@ -203,6 +203,7 @@ async function viewDashboard() {
   const draw = async () => {
     const list = await api('GET', '/api/experiments');
     if (!$('#dash')) return;
+    setLedForList(list);
     $('#dash').innerHTML = list.length ? `<table><thead><tr><th>Experiment</th><th>Status</th><th>Progress</th><th>Design</th><th class="num">Best feasible lap</th><th class="num">Stability</th><th>Created</th><th></th></tr></thead><tbody>
       ${list.map((e) => `<tr class="clickable" data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b><div class="dim mono">${esc(e.id)}</div></td><td>${statusChip(e.status)}</td>
       <td style="min-width:150px">${progress(e.counts.completed, e.runs_total, 'sm')}<span class="dim mono">${e.counts.completed}/${e.runs_total}${e.counts.failed ? ` &middot; <span class="badc">${e.counts.failed} failed</span>` : ''}</span></td>
@@ -234,6 +235,7 @@ async function viewDashboard() {
 const SD_UNIT_LABELS = { PSI: 'psi', 'kN/m': 'kN/m', deg: 'deg', kg: 'kg', mm: 'mm', m: 'm', m2: 'm²', none: '' };
 function sdUnit(u) { return SD_UNIT_LABELS[u] ?? u; }
 async function viewNew() {
+  setLed('ok', 'online');
   const fdef = META.default_factors || {};
   const modes = META.modes || [{ id: 'speed_dreams', label: 'Engine', available: false, reason: 'not checked yet' }];
   const sdMode = modes.find((m) => m.id === 'speed_dreams');
@@ -373,6 +375,7 @@ const isExtRun = (r) => r.is_extension || r.source === 'run_extra' || r.source =
 const codedChip = (v) => (v === undefined || v === null ? '' : `<span class="coded ${v < -0.01 ? 'm1' : v > 0.01 ? 'p1' : 'z'}">${v > 0 ? '+' : ''}${fmt(v, Math.abs(v) % 1 ? 2 : 0)}</span>`);
 async function viewDesign(id) {
   const d = await api('GET', `/api/experiments/${id}`);
+  setLedFor(d);
   const g = d.design, names = d.factors.map((f) => f.name);
   const letters = g.factor_letters || {}, byLetter = Object.fromEntries(Object.entries(letters).map(([n, l]) => [l, n]));
   const alias = g.alias_structure ? Object.entries(g.alias_structure).map(([e, al]) => `<tr><td class="mono">${[...e].map((c) => esc(byLetter[c] || c)).join(' &times; ')}</td><td class="mono dim">${al.map((a) => [...a].map((c) => esc(byLetter[c] || c)).join(' &times; ')).join(' &nbsp;=&nbsp; ')}</td></tr>`).join('') : '';
@@ -390,7 +393,11 @@ async function viewDesign(id) {
       <p class="hint">Coded levels: <span class="coded m1">-1</span> low end of range, <span class="coded p1">+1</span> high end, <span class="coded z">0</span> centre.</p></div>
       ${alias ? `<div class="panel"><h2>Alias structure</h2><table><tbody>${alias}</tbody></table></div>` : ''}</div></div>
     <div class="row"><button class="btn primary" id="go" ${d.counts.queued ? '' : 'disabled'}>Run ${d.counts.queued} queued setups</button><span class="dim">Runs execute as sessions.</span></div>`;
-  $('#go').addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/execute`); location.hash = `#/e/${id}/runs`; } catch (e) { toast(e.message); } });
+  $('#go').addEventListener('click', async () => {
+    setLed('run', 'starting');
+    try { await api('POST', `/api/experiments/${id}/execute`); location.hash = `#/e/${id}/runs`; }
+    catch (e) { toast(e.message); setLedFor(d); }
+  });
   /* Match the setups table's height to the right column (Design details + Alias structure): the scroll area gets
      exactly the side column's content height minus the panel chrome, so both grid columns end up the same height. */
   const side = $('#design-side');
@@ -433,6 +440,9 @@ async function viewRuns(id) {
   view().innerHTML = '<div id="runs-root"></div>';
   let open = null;
   let recRunning = false;
+  let recMissing = false;
+  let pendingAction = null;
+  let statusFilter = 'all';
   srcFilter = 'all';
   const REC_LABEL = { completed: 'recovered', completed_with_infeasible_runs: 'recovered (infeasible runs kept)', partial: 'partially recovered', paused: 'paused', budget_exhausted: 'budget exhausted', cancelled: 'cancelled', failed: 'failed', interrupted: 'interrupted', running: 'recovering' };
   const recoveryCard = (rs) => {
@@ -451,39 +461,67 @@ async function viewRuns(id) {
       ${rs.finished_at ? `<p class="hint dim">Finished ${esc(rs.finished_at.slice(0, 19).replace('T', ' '))}</p>` : ''}</div>`;
   };
   const draw = async () => {
-    const d = await api('GET', `/api/experiments/${id}`);
+    let d;
+    try { d = await api('GET', `/api/experiments/${id}`); }
+    catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        clearInterval(pollTimer);
+        toast(`Experiment ${id} not found`);
+        location.replace('#/');
+        return null;
+      }
+      throw e;
+    }
+    setLedFor(d, { recovery: recRunning, action: pendingAction });
     const root = $('#runs-root'); if (!root) return d;
     const names = d.factors.map((f) => f.name), c = d.counts, active = c.running + c.queued > 0 && d.status !== 'created';
-    setLedFor(d);
+    const visibleRuns = d.runs.filter((r) => (statusFilter === 'all' || r.status === statusFilter)
+      && (srcFilter === 'all' || (srcFilter === 'extra' ? isExtRun(r) : !isExtRun(r))));
     root.innerHTML = expHeader(d, 'runs') + `<div class="kpis"><div class="kpi"><b>${c.completed}</b><span>completed</span></div><div class="kpi"><b>${c.running}</b><span>running</span></div><div class="kpi"><b>${c.queued}</b><span>queued</span></div>
       <div class="kpi ${c.failed ? 'bad' : ''}"><b>${c.failed}</b><span>failed</span></div><div class="kpi good"><b>${d.best ? fmt(d.best.lap_time, 3) : '&mdash;'}</b><span>best feasible lap (s)</span></div></div>
-      <div class="row" style="margin-bottom:12px"><button class="btn primary" id="run" ${c.queued && !c.running ? '' : 'disabled'}>Run queued</button><button class="btn" id="cancel" ${c.queued || c.running ? '' : 'disabled'}>Cancel</button>
-      <button class="btn" id="retry" ${c.failed ? '' : 'disabled'}>Retry ${c.failed} failed</button><button class="btn" id="recover" ${c.failed && !recRunning ? '' : 'disabled'} title="Retry transient failures, replace infeasible setups, pause on unexplained faults">Auto-recover</button>
-      <label class="dim" for="rec-budget" title="Extra run slots approved for replacements, on top of the experiment budget">+recovery runs</label> <input id="rec-budget" type="number" min="0" max="100" value="0" style="width:64px" ${c.failed && !recRunning ? '' : 'disabled'}>
-      <span class="spacer"></span><label class="dim" for="srcf">Show</label> <select id="srcf" style="width:auto"><option value="all" ${srcFilter === 'all' ? 'selected' : ''}>all runs</option><option value="original" ${srcFilter === 'original' ? 'selected' : ''}>original design + optimiser</option><option value="extra" ${srcFilter === 'extra' ? 'selected' : ''}>Augmentation runs only (${d.extra_runs || 0})</option></select> <a class="btn" href="/api/experiments/${esc(id)}/export/runs.csv">Export runs CSV</a></div>
+      <div class="row" style="margin-bottom:12px"><button class="btn primary" id="run" ${pendingAction || !(c.queued && !c.running) ? 'disabled' : ''}>${pendingAction === 'run' ? 'Starting…' : 'Run queued'}</button><button class="btn" id="cancel" ${c.queued || c.running ? '' : 'disabled'} title="Cancel all queued and running runs">Cancel</button>
+      <button class="btn" id="retry" ${pendingAction || c.running || !c.failed ? 'disabled' : ''}>${pendingAction === 'retry' ? 'Retrying…' : 'Retry ' + c.failed + ' failed'}</button><button class="btn" id="recover" ${pendingAction || !(c.failed && !recRunning) ? 'disabled' : ''} title="Retry transient failures, replace infeasible setups, pause on unexplained faults">Auto-recover</button>
+      <label class="dim" for="rec-budget" title="Extra run slots approved for replacements, on top of the experiment budget">+recovery runs</label> <input id="rec-budget" type="number" min="0" max="100" value="0" style="width:64px" ${pendingAction || !(c.failed && !recRunning) ? 'disabled' : ''}>
+      <span class="spacer"></span><label class="dim" for="srcf">Show</label> <select id="srcf" style="width:auto"><option value="all" ${srcFilter === 'all' ? 'selected' : ''}>all runs</option><option value="original" ${srcFilter === 'original' ? 'selected' : ''}>original design + optimiser</option><option value="extra" ${srcFilter === 'extra' ? 'selected' : ''}>Augmentation runs only (${d.extra_runs || 0})</option></select>
+      <label class="dim" for="stf">Status</label> <select id="stf" style="width:auto"><option value="all" ${statusFilter === 'all' ? 'selected' : ''}>all</option>${['completed', 'running', 'queued', 'failed', 'cancelled'].map((s) => `<option value="${s}" ${statusFilter === s ? 'selected' : ''}>${s}</option>`).join('')}</select> <a class="btn" href="/api/experiments/${esc(id)}/export/runs.csv">Export runs CSV</a></div>
       <div id="rec-slot"></div>
       ${runCharts(d)}<div class="panel"><h2>Runs</h2><div style="overflow:auto;max-height:560px"><table><thead><tr><th>#</th><th>Status</th>${names.map((n) => `<th class="num">${esc(flabel(d, n))}</th>`).join('')}<th class="num">Lap (s)</th><th class="num">${esc(secondShort(d))}</th><th>Feasible</th><th class="num">Tries</th><th></th></tr></thead><tbody>
-      ${d.runs.map((r) => `<tr><td class="mono">${r.order + 1}</td><td>${statusChip(r.status)}${r.status === 'running' ? ' <i class="led run"></i>' : ''}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)}</td>`).join('')}
+      ${visibleRuns.length ? visibleRuns.map((r) => `<tr><td class="mono">${r.order + 1}</td><td>${statusChip(r.status)}${r.status === 'running' ? ' <i class="led run"></i>' : ''}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)}</td>`).join('')}
       <td class="num">${r.outcomes.lap_time !== undefined ? fmt(r.outcomes.lap_time, 3) : ''}</td><td class="num">${r.outcomes[secondMetric(d)] !== undefined ? fmt(r.outcomes[secondMetric(d)], 1) : ''}</td>
       <td>${r.feasible === true ? '<span class="good">yes</span>' : r.feasible === false ? '<span class="badc">NO</span>' : ''}</td><td class="num">${r.attempts}</td>
       <td>${sourceChip(r)}</td>
-      <td>${r.error ? `${r.failure_class ? `<span class="chip" title="failure class">${esc(r.failure_class.replaceAll('_', ' '))}</span> ` : ''}<span class="badc" title="${esc(r.error)}">${esc(r.error.slice(0, 60))}</span>` : ''}${r.diagnostics_url ? ` <a class="dim" href="${esc(r.diagnostics_url)}" target="_blank" title="run diagnostics">diag</a>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+      <td>${r.error ? `${r.failure_class ? `<span class="chip" title="failure class">${esc(r.failure_class.replaceAll('_', ' '))}</span> ` : ''}<span class="badc" title="${esc(r.error)}">${esc(r.error.slice(0, 60))}</span>` : ''}${r.diagnostics_url ? ` <a class="dim" href="${esc(r.diagnostics_url)}" target="_blank" title="run diagnostics">diag</a>` : ''}</td></tr>`).join('') : `<tr><td colspan="${names.length + 8}" class="dim">No runs match the selected filters.</td></tr>`}</tbody></table></div></div>`;
     $('#srcf')?.addEventListener('change', (e) => { srcFilter = e.target.value; draw(); });
-    $('#run')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/execute`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
+    $('#stf')?.addEventListener('change', (e) => { statusFilter = e.target.value; draw(); });
+    const startAction = async (kind, path, done) => {
+      if (pendingAction) return;
+      pendingAction = kind;
+      draw();
+      try { await api('POST', path); toast(done, true); poll(draw, 700); }
+      catch (e) { toast(e.message); }
+      finally { pendingAction = null; draw(); }
+    };
+    $('#run')?.addEventListener('click', () => startAction('run', `/api/experiments/${id}/execute`, 'Queued runs started'));
     $('#cancel')?.addEventListener('click', async () => { await api('POST', `/api/experiments/${id}/cancel`); draw(); });
     $('#recover')?.addEventListener('click', async () => {
       const budget = Math.max(0, Math.min(100, parseInt($('#rec-budget')?.value, 10) || 0));
-      try { await api('POST', `/api/experiments/${id}/recover`, { recovery_budget: budget }); toast('Auto-recovery started', true); recRunning = true; poll(draw, 1200); draw(); }
+      try { await api('POST', `/api/experiments/${id}/recover`, { recovery_budget: budget }); toast('Auto-recovery started', true); recMissing = false; recRunning = true; poll(draw, 1200); draw(); }
       catch (e) { toast(e.message); }
     });
     $('#rec-budget')?.addEventListener('input', (e) => { e.target.value = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0)); });
-    try {
-      const rs = await api('GET', `/api/experiments/${id}/recover/status`);
-      recRunning = rs.status === 'running';
-      const slot = $('#rec-slot'); if (slot) { slot.innerHTML = recoveryCard(rs); bindRecCancel(id); }
-      const rb = $('#rec-budget'); if (rb && !recRunning) rb.disabled = false;
-    } catch (_) { recRunning = false; const slot = $('#rec-slot'); if (slot) slot.innerHTML = ''; }
-    $('#retry')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/retry`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
+    if (!recMissing) {
+      try {
+        const rs = await api('GET', `/api/experiments/${id}/recover/status`);
+        recRunning = rs.status === 'running';
+        const slot = $('#rec-slot'); if (slot) { slot.innerHTML = recoveryCard(rs); bindRecCancel(id); }
+        const rb = $('#rec-budget'); if (rb && !recRunning) rb.disabled = !!pendingAction || !(c.failed && !recRunning);
+      } catch (e) { recRunning = false; recMissing = e?.status === 404; const slot = $('#rec-slot'); if (slot) slot.innerHTML = ''; }
+    } else {
+      recRunning = false;
+      const slot = $('#rec-slot'); if (slot) slot.innerHTML = '';
+    }
+    $('#retry')?.addEventListener('click', () => startAction('retry', `/api/experiments/${id}/retry`, 'Failed runs queued'));
+    setLedFor(d, { recovery: recRunning, action: pendingAction });
     return d;
   };
   const bindRecCancel = (expId) => {
@@ -494,10 +532,25 @@ async function viewRuns(id) {
     });
   };
   const d = await draw();
-  poll(async () => { try { const x = await draw(); if (x.counts.running + x.counts.queued === 0 && !recRunning) { clearInterval(pollTimer); setLed('ok', 'idle'); } } catch (_) {} }, 700);
+  if (!d) return d;
+  poll(async () => { try { const x = await draw(); if (x && x.counts.running + x.counts.queued === 0 && !recRunning) { clearInterval(pollTimer); setLed('ok', 'idle'); } } catch (_) {} }, 700);
   return d;
 }
-function setLedFor(d) { setLed(d.counts.running > 0 ? 'run' : 'ok', d.counts.running > 0 ? `running ${d.counts.running}` : 'online'); }
+function setLedFor(d, { recovery = false, action = null } = {}) {
+  const c = d.counts || {};
+  if (c.running > 0) setLed('run', `running ${c.running}`);
+  else if (recovery) setLed('run', 'recovering');
+  else if (action === 'run' || action === 'retry') setLed('run', action === 'run' ? 'starting' : 'retrying');
+  else if (c.queued > 0) setLed('ok', `queued ${c.queued}`);
+  else setLed('ok', 'idle');
+}
+function setLedForList(list) {
+  const running = list.reduce((n, e) => n + (e.counts?.running || 0), 0);
+  const queued = list.reduce((n, e) => n + (e.counts?.queued || 0), 0);
+  if (running > 0) setLed('run', `running ${running}`);
+  else if (queued > 0) setLed('ok', `queued ${queued}`);
+  else setLed('ok', 'idle');
+}
 
 /* ---------------------------------------------------------------- analysis */
 /** Collapse the many 'term X is aliased ...' warnings into one readable note. */
@@ -578,6 +631,7 @@ function curvatureCard(s) {
 
 async function viewAnalysis(id) {
   const d = await api('GET', `/api/experiments/${id}`);
+  setLedFor(d);
   view().innerHTML = expHeader(d, 'analysis') + `<div class="panel"><div class="row"><div><label for="alpha">Significance level</label><select id="alpha" style="width:auto"><option>0.01</option><option selected>0.05</option><option>0.10</option></select></div>
     <label style="margin:18px 0 0"><input type="checkbox" id="boot"> bootstrap intervals</label><button class="btn primary" id="rerun" style="margin-top:14px">Run analysis</button><span class="dim" id="busy"></span></div></div><div id="extra"></div><div id="curv"></div><div id="res"></div>`;
   const run = async () => {
@@ -704,6 +758,7 @@ async function viewOptimise(id) {
   const draw = async () => {
     const d = await api('GET', `/api/experiments/${id}`), hist = await api('GET', `/api/experiments/${id}/optimise/history`);
     const root = $('#opt-root'); if (!root) return d;
+    setLedFor(d);
     const names = d.factors.map((f) => f.name), remaining = d.run_budget - d.runs_total, busy = d.counts.running + d.counts.queued > 0;
     const done = d.runs.filter((r) => r.status === 'completed').sort((a, b) => a.order - b.order);
     const pts = done.map((r) => ({ x: r.order + 1, y: r.outcomes.lap_time, cls: r.run_id === d.best?.run_id ? 'pt-best' : r.feasible ? 'pt-ok' : 'pt-bad', r: r.run_id === d.best?.run_id ? 7 : 4.5, title: `Run ${r.order + 1}${r.iteration ? ' (optimiser)' : ''}` }));
@@ -738,6 +793,7 @@ function previewTable(recs, names) {
 /* ------------------------------------------------------------------ report */
 async function viewReport(id) {
   const d = await api('GET', `/api/experiments/${id}`);
+  setLedFor(d);
   view().innerHTML = expHeader(d, 'report') + '<div id="rep"><div class="dim">Generating report&hellip;</div></div>';
   if (!d.counts.completed) { $('#rep').innerHTML = '<div class="note">No completed runs yet.</div>'; return; }
   try {

@@ -133,6 +133,20 @@ async def test_7_10_missing_result_names_expected_path_and_is_not_retryable(tmp_
     assert exc.value.retryable is False
 
 
+async def test_no_completed_lap_is_retryable(tmp_path: Path) -> None:
+    no_lap = (
+        '<?xml version="1.0"?><params name="Results">'
+        '<section name="Jarama"><section name="Results"><section name="Practice">'
+        '<attstr name="driver name" val="A"/><attstr name="car" val="B"/>'
+        '</section></section></section></params>'
+    )
+    adapter = _adapter(tmp_path, _ResultRunner(no_lap))
+    with pytest.raises(AdapterError) as exc:
+        await adapter.execute_run(_ctx("r-no-lap"))
+    assert exc.value.retryable is True
+    assert getattr(exc.value, "failure_kind", None) == "no_completed_lap"
+
+
 async def test_7_11_unparseable_result_names_file_and_first_error(tmp_path: Path) -> None:
     adapter = _adapter(tmp_path, _ResultRunner("<params><section></params>"))
     with pytest.raises(AdapterError) as exc:

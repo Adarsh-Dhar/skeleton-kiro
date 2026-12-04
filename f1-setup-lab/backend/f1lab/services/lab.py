@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from sqlalchemy.orm import Session
 from trialforge import (
     AdapterRegistry,
     ExecutionContext,
@@ -40,7 +41,6 @@ from trialforge import (
 from trialforge.designer import classical as _cl
 from trialforge.errors import ValidationError as TFValidationError
 from trialforge.persistence.repository import ExperimentRecord, is_extension_run, spec_hash
-from sqlalchemy.orm import Session
 
 from db.config import resolve_db_url, sqlite_file_path
 from db.models.common import APP_F1
@@ -57,8 +57,7 @@ from f1lab.adapters.speed_dreams.status import SimulatorStatus, SimulatorStatusP
 from f1lab.adapters.speed_dreams_adapter import DEFAULT_RUN_TIMEOUT_S, SUPPORTED_SESSION_TYPES, SpeedDreamsAdapter
 from f1lab.api.schemas import ExperimentRequest
 from f1lab.provenance import SD_FACTOR_LABELS, label_for, notice_for
-from f1lab.services import narrative, report_html, sufficiency
-from f1lab.services import auto_recovery
+from f1lab.services import auto_recovery, narrative, report_html, sufficiency
 from f1lab.services.setup_profiles import SetupProfiles, repo_profiles_dir
 
 ADAPTER_PREFIX = "f1-sim/"
@@ -255,6 +254,7 @@ class LabService:
         self.repo = ScopedExperimentRepository(APP_F1, url)
         self.svc = ExperimentService(registry=self.registry, repository=self.repo)
         self.runner = LocalBackgroundRunner(self.svc)
+        self._execution_locks: dict[str, asyncio.Lock] = {}
         env_datadir = os.environ.get(ENV_DATADIR, "").strip()
         self.speed_dreams_datadir = Path(speed_dreams_datadir) if speed_dreams_datadir else (Path(env_datadir) if env_datadir else None)
         self.speed_dreams_runner: Runner = speed_dreams_runner or RealRunner(
@@ -752,14 +752,35 @@ class LabService:
         return [self._run_row(r, self._provenance(res)) for r in res.runs]
 
     # ------------------------------------------------------------------ execution
-    async def execute(self, exp_id: str) -> dict:
+    def _execution_lock(self, exp_id: str) -> asyncio.Lock:
+        lock = self._execution_locks.get(exp_id)
+        if lock is None:
+            lock = self._execution_locks[exp_id] = asyncio.Lock()
+        return lock
+
+    @staticmethod
+    def _pending_runs(res: ExperimentResult) -> list:
+        return [r for r in res.runs if r.status in (RunStatus.QUEUED, RunStatus.CREATED)]
+
+    def _pending_result(self, exp_id: str) -> tuple[ExperimentResult, list]:
         res = self._result(exp_id)
-        if not any(r.status in (RunStatus.QUEUED, RunStatus.CREATED) for r in res.runs):
-            raise Conflict("no queued runs to execute")
-        self._register_adapter(res.spec)
-        await self._preflight(exp_id)
-        self.runner.submit(exp_id)
-        return {"started": True, "queued": sum(r.status == RunStatus.QUEUED for r in res.runs)}
+        return res, self._pending_runs(res)
+
+    async def execute(self, exp_id: str) -> dict:
+        async with self._execution_lock(exp_id):
+            res = self._result(exp_id)
+            pending = self._pending_runs(res)
+            if not pending:
+                raise Conflict("no queued runs to execute")
+            if self.runner.is_running(exp_id):
+                raise Conflict("execution already in progress")
+            self._register_adapter(res.spec)
+            await self._preflight(exp_id)
+            res, pending = self._pending_result(exp_id)
+            if not pending:
+                raise Conflict("no queued runs to execute")
+            self.runner.submit(exp_id)
+            return {"started": True, "queued": sum(r.status == RunStatus.QUEUED for r in pending)}
 
     async def cancel(self, exp_id: str) -> dict:
         self._result(exp_id)
@@ -767,16 +788,22 @@ class LabService:
         return self._summary(res)
 
     async def retry_failed(self, exp_id: str) -> dict:
-        res = self._result(exp_id)
-        failed = [r for r in res.runs if r.status == RunStatus.FAILED]
-        if not failed:
-            raise Conflict("no failed runs to retry")
-        for r in failed:
-            self.svc.retry_run(exp_id, r.run_id)
-        self._register_adapter(res.spec)
-        await self._preflight(exp_id)
-        self.runner.submit(exp_id)
-        return {"retried": len(failed)}
+        async with self._execution_lock(exp_id):
+            res = self._result(exp_id)
+            failed = [r for r in res.runs if r.status == RunStatus.FAILED]
+            if not failed:
+                raise Conflict("no failed runs to retry")
+            if self.runner.is_running(exp_id):
+                raise Conflict("execution already in progress")
+            for r in failed:
+                self.svc.retry_run(exp_id, r.run_id)
+            self._register_adapter(res.spec)
+            await self._preflight(exp_id)
+            _, pending = self._pending_result(exp_id)
+            if not pending:
+                raise Conflict("no queued runs to execute")
+            self.runner.submit(exp_id)
+            return {"retried": len(failed)}
 
     # ------------------------------------------------------------------ preflight
     def _stock_configuration(self, spec: ExperimentSpec) -> dict[str, float]:
@@ -793,12 +820,11 @@ class LabService:
         parseable result, proving the engine, track, robot and result pipeline all work. A failure raises
         ``Conflict`` before any run is submitted.
         """
-        res = self._result(exp_id)
+        res, pending = self._pending_result(exp_id)
         if mode_of(res.spec) != SPEED_DREAMS_MODE:
             return
         self._register_adapter(res.spec)
         name, adapter = self.registry.select(res.spec)
-        pending = [r for r in res.runs if r.status in (RunStatus.QUEUED, RunStatus.CREATED)]
         if not pending:
             return
         bad = []
@@ -811,6 +837,9 @@ class LabService:
             shown = "; ".join(bad[:5]) + (f"; ... and {len(bad) - 5} more" if len(bad) > 5 else "")
             raise Conflict(f"preflight rejected {len(bad)} of {len(pending)} queued configuration(s): {shown}")
         if exp_id in self._preflighted:
+            return
+        res, pending = self._pending_result(exp_id)
+        if not pending:
             return
         # The baseline gets one retry so a transient engine fault does not block the whole experiment;
         # a deterministic failure (bad installation, unwritable setup) still stops here, before any run.
@@ -829,6 +858,9 @@ class LabService:
                 last_exc = exc
         if last_exc is not None:
             raise Conflict(f"baseline preflight simulation failed: {type(last_exc).__name__}: {last_exc}") from last_exc
+        res, pending = self._pending_result(exp_id)
+        if not pending:
+            return
         await self._pilot_check(exp_id, res, name, adapter, pending)
         self._preflighted.add(exp_id)
 
@@ -845,14 +877,22 @@ class LabService:
         """Execute a few representative queued configurations before bulk execution.
 
         Range validation and a stock-setup baseline prove the pipeline works, but not that the
-        experimental combinations themselves are drivable. A pilot that cannot complete a lap must
-        stop the experiment here — before the run budget is spent — not be discovered halfway through.
-        Pilot runs are adapter-level only: they create no Run records and never enter the analysis."""
+        experimental combinations themselves are drivable. A pilot that cannot complete a lap is a
+        property of that configuration, so it is quarantined as a failed run and the remaining queued
+        runs still execute. Any other pilot failure stops the experiment here — before the run budget
+        is spent — because it may be an infrastructure or adapter fault. Pilot runs are adapter-level
+        only for the configurations that pass: they create no Run records and never enter the analysis."""
         pilots = self._pilot_configurations(pending)
         if not pilots:
             return
         metrics = sorted(m.metric for m in res.spec.measurement_definitions)
         for r in pilots:
+            res, pending = self._pending_result(exp_id)
+            pending_ids = {p.run_id for p in pending}
+            if not pending:
+                return
+            if r.run_id not in pending_ids:
+                continue
             # Two attempts, like the baseline: a transient engine fault must not block the experiment,
             # while a configuration that deterministically cannot complete a lap fails both.
             # Sequential on purpose: runners may carry per-run mutable state, so pilots must not overlap.
@@ -870,12 +910,30 @@ class LabService:
                     break
                 except Exception as exc:  # noqa: BLE001
                     last_exc = exc
-            if last_exc is not None:
-                raise Conflict(
-                    f"preflight pilot '{r.run_id}' failed ({type(last_exc).__name__}: {last_exc}); the design may "
-                    "contain configurations the car cannot run — narrow the safe ranges or fix the "
-                    "adapter before executing"
-                ) from last_exc
+            if last_exc is None:
+                continue
+            if getattr(last_exc, "failure_kind", None) == "no_completed_lap" or failure_class(str(last_exc)) == "no_completed_lap":
+                self._quarantine_preflight_failure(exp_id, r.run_id, last_exc)
+                continue
+            raise Conflict(
+                f"preflight pilot '{r.run_id}' failed ({type(last_exc).__name__}: {last_exc}); the design may "
+                "contain configurations the car cannot run — narrow the safe ranges or fix the "
+                "adapter before executing"
+            ) from last_exc
+
+    def _quarantine_preflight_failure(self, exp_id: str, run_id: str, exc: Exception) -> None:
+        """Mark a pilot-proven undrivable configuration FAILED without executing it as a normal run."""
+        run = self.repo.get_run(run_id)
+        if run.experiment_id != exp_id or run.status not in (RunStatus.QUEUED, RunStatus.CREATED):
+            return
+        if run.status == RunStatus.CREATED:
+            run.transition(RunStatus.QUEUED, reason="preflight quarantine")
+        run.error = f"preflight pilot failed: {type(exc).__name__}: {exc}"
+        run.completed_at = datetime.now(UTC)
+        run.metadata = {**(run.metadata or {}), "failure_class": "no_completed_lap", "preflight_pilot": True}
+        run.transition(RunStatus.FAILED, reason="preflight pilot could not complete a lap")
+        self.repo.save_run(run)
+        self.svc._refresh_status(exp_id)
 
     # ------------------------------------------------------------------ setup profiles & calibration
     _MAPPED_NAMES = {s.name for s in MAPPED_FACTOR_SPECS}

@@ -77,6 +77,13 @@ def test_index_html_loads_scripts_in_order():
     assert re.findall(r'<script src="([^"]+)"', html) == SCRIPTS
 
 
+def test_index_html_links_an_existing_favicon():
+    html = (FRONTEND / "index.html").read_text()
+    m = re.search(r'<link rel="icon" href="([^"]+)"', html)
+    assert m, "index.html must declare a favicon so browsers do not request /favicon.ico"
+    assert (FRONTEND / m.group(1)).exists()
+
+
 
 def test_removed_frontend_code_is_gone():
     for name in ("hist_analysis.js", "hist_picker.js", "hist_race.js"):
@@ -95,6 +102,24 @@ def test_no_extra_router_pages_tabs_or_report_views():
         ["design", "runs", "analysis", "optimise", "report"]
     view_fns = set(re.findall(r"^async function (view\w+)", app + sl, re.M))
     assert not [f for f in view_fns if re.search(r"tyre|standing|report", f, re.I) and f != "viewReport"]
+
+
+def test_header_led_tracks_current_experiment_state_on_every_view():
+    sl = (FRONTEND / "setup_lab.js").read_text()
+    assert "function setLedFor(d" in sl
+    assert "c.queued > 0" in sl and "queued ${c.queued}" in sl
+    for view in ("viewDesign", "viewAnalysis", "viewOptimise", "viewReport"):
+        assert re.search(rf"async function {view}\(id\)[\s\S]*?setLedFor\(d", sl), view
+    assert "setLedForList(list)" in sl
+    assert "setLedFor(d, { recovery: recRunning, action: pendingAction })" in sl
+
+
+def test_runs_poll_redirects_when_experiment_disappears():
+    sl = (FRONTEND / "setup_lab.js").read_text()
+    view = sl.split("async function viewRuns", 1)[1].split("function setLedFor", 1)[0]
+    assert "e.status === 404" in view
+    assert "clearInterval(pollTimer)" in view
+    assert "location.replace('#/')" in view
 
 
 # ------------------------------------------------------------------------------------------------ browser tests

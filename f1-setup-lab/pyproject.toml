@@ -10,7 +10,8 @@ requires-python = ">=3.11"
 dependencies = [
   "trialforge-core>=0.2.2,<0.3",   # TRIALFORGE SDK (installed from the SDK wheel)
   "trialforge-db>=0.1.0",           # root database package (imported as `db`; install from the repo root)
-  "fastapi>=0.110",
+  "fastapi==0.165.0",
+  "opentelemetry-api==1.45.2",   # FastAPI 0.165 telemetry still calls get_logger() with positional args
   "uvicorn>=0.29",
   "sqlalchemy>=2",
 ]

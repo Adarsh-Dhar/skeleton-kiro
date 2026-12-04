@@ -29,7 +29,7 @@ COPY f1-setup-lab/backend /opt/f1-setup-lab/backend
 COPY f1-setup-lab/frontend /opt/f1-setup-lab/frontend
 RUN /opt/venv/bin/pip install --no-cache-dir \
       -e /opt/trialforge-core -e /opt/trialforge-db \
-      'fastapi>=0.110' 'uvicorn>=0.29' 'sqlalchemy>=2' 'optuna>=3.5' \
+      'fastapi==0.165.0' 'opentelemetry-api==1.45.2' 'uvicorn>=0.29' 'sqlalchemy>=2' 'optuna>=3.5' \
  && SITE=$(/opt/venv/bin/python -c "import site; print(site.getsitepackages()[0])") \
  && printf '%s\n' '/opt/f1-setup-lab/backend' > "$SITE/f1lab.pth" \
  && printf '#!/bin/sh\nexec python -m f1lab "$@"\n' > /opt/venv/bin/f1-setup-lab \

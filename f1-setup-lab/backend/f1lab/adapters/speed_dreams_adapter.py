@@ -20,8 +20,8 @@ parameter (Discovery 2.8), so the seed is recorded in the response metadata and 
 
 Retry behaviour. ``validate`` failures (configuration, missing car, track or robot) are never retried by the
 SDK. Failures raised from ``execute_run`` are retried by the SDK loop whatever their type, so the error classes
-carry a ``retryable`` attribute that states the design's intent (non-zero exit and timeout: True; missing or
-unparseable result, missing metric: False).
+carry a ``retryable`` attribute that states the design's intent (non-zero exit, timeout and a result
+with no completed lap: True; missing or unparseable result, missing metric: False).
 """
 
 from __future__ import annotations
@@ -306,12 +306,13 @@ class SpeedDreamsAdapter:
         except AdapterError as exc:
             # The session ran to completion but left no usable result (e.g. the driver was eliminated for
             # "too long to finish the lap", or the engine wrote an empty result file). The cause is in the
-            # simulator's own log, so attach its tail; the same configuration fails the same way, so a retry
-            # cannot help.
+            # simulator's own log, so attach its tail. A missing lap is usually a difficult setup, but the
+            # AI driver can also fail intermittently, so the configured retries still apply.
+            kind = self._result_failure_kind(exc, outcome)
             raise SpeedDreamsError(
                 f"{exc}; last output:\n{_tail(outcome.stdout_path, outcome.stderr_path)}",
-                retryable=False,
-                failure_kind=self._result_failure_kind(exc, outcome),
+                retryable=isinstance(exc, NoCompletedLapError),
+                failure_kind=kind,
             ) from exc
         requested = ctx.metadata.get("requested_metrics")
         measurements = self._measurements(ctx.run_id, parsed, requested)

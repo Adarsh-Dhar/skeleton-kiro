@@ -16,7 +16,7 @@ from trialforge import RunStatus
 
 from f1lab.adapters.speed_dreams.runner import FakeRunner
 from f1lab.api.schemas import DesignSettings, ExperimentRequest
-from f1lab.services.lab import LabService, estimated_minutes, max_run_budget, per_run_seconds, validate_run_budget
+from f1lab.services.lab import Conflict, LabService, estimated_minutes, max_run_budget, per_run_seconds, validate_run_budget
 
 
 class SDRequest(ExperimentRequest):
@@ -69,6 +69,30 @@ def interrupt_all(lab: LabService, exp_id: str) -> list[str]:
         lab.repo.save_run(run)
         ids.append(run.run_id)
     return ids
+
+
+_NO_LAP_XML = """<?xml version="1.0"?><params name="Results">
+<section name="Jarama"><section name="Results"><section name="Practice">
+<attstr name="driver name" val="A"/><attstr name="car" val="B"/>
+</section></section></section></params>"""
+
+
+class NoLapPilotRunner(FakeRunner):
+    """FakeRunner that rewrites the result file for chosen pilot run directories to a no-lap result."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.no_lap_prefixes: set[str] = set()
+
+    async def wait(self, handle):
+        outcome = await super().wait(handle)
+        if outcome.cancelled or outcome.timed_out or outcome.exit_code != 0:
+            return outcome
+        if not any(handle.run_dir.name.startswith(prefix) for prefix in self.no_lap_prefixes):
+            return outcome
+        for path in (handle.run_dir / "localdir" / "results").rglob("results-*.xml"):
+            path.write_text(_NO_LAP_XML, encoding="utf-8")
+        return outcome
 
 
 # ---------------------------------------------------------------- run budget and estimate (10.6, 10.7, 10.8)
@@ -124,6 +148,47 @@ async def test_complete_experiment_through_background_runner_and_service(tmp_pat
         assert r["status"] == "completed" and r["outcomes"]["lap_time"] > 0
     analysis = await lab.analyse("sd-full")
     assert analysis["effects"] is not None
+    await lab.shutdown()
+
+
+async def test_cancel_during_preflight_stops_pilots_and_execute_reports_conflict(tmp_path, db_path):
+    runner = FakeRunner(delay_s=0.2)
+    lab = make_lab(tmp_path, db_path, runner)
+    lab.create(request("sd-cancel-preflight", run_budget=10))
+    task = asyncio.create_task(lab.execute("sd-cancel-preflight"))
+    for _ in range(100):
+        if runner.started:
+            break
+        await asyncio.sleep(0.01)
+    assert runner.started and runner.started[0].run_dir.name == "baseline"
+
+    await lab.cancel("sd-cancel-preflight")
+    with pytest.raises(Conflict, match="no queued runs to execute"):
+        await task
+
+    d = lab.detail("sd-cancel-preflight")
+    assert d["counts"]["queued"] == 0 and d["counts"]["cancelled"] == d["runs_total"]
+    assert [h.run_dir.name for h in runner.started] == ["baseline"]  # no pilot simulations after the cancel
+    await lab.shutdown()
+
+
+async def test_preflight_quarantines_no_completed_lap_pilot_and_executes_rest(tmp_path, db_path):
+    runner = NoLapPilotRunner()
+    lab = make_lab(tmp_path, db_path, runner)
+    lab.create(request("sd-pilot-infeasible"))
+    pending = [r for r in lab.repo.list_runs("sd-pilot-infeasible")
+               if r.status in (RunStatus.QUEUED, RunStatus.CREATED)]
+    bad = LabService._pilot_configurations(pending)[0].run_id
+    runner.no_lap_prefixes.add(f"pilot-{bad}")
+
+    await lab.execute("sd-pilot-infeasible")
+    d = await settle(lab, "sd-pilot-infeasible")
+
+    assert d["counts"]["failed"] == 1 and d["counts"]["completed"] == d["runs_total"] - 1
+    row = next(r for r in d["runs"] if r["run_id"] == bad)
+    assert row["status"] == "failed" and row["failure_class"] == "no_completed_lap"
+    assert "preflight pilot failed" in row["failure_reason"]
+    assert not any(h.run_dir.name == bad for h in runner.started)  # quarantined before bulk execution
     await lab.shutdown()
 
 
