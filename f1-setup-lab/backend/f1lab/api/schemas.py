@@ -103,3 +103,37 @@ class ResponseSurfaceRequest(BaseModel):
     batch_size: int = Field(4, ge=1, le=8)
     seed: int | None = Field(None, ge=0, le=2**31 - 1)
     center_replicates: int = Field(6, ge=0, le=12)
+
+
+class SetupProfileParameter(BaseModel):
+    safe_min: float
+    safe_max: float
+
+
+class SetupProfileRequest(BaseModel):
+    """Safe experimental ranges for one car; bounds are in the factors' app units."""
+
+    parameters: dict[str, SetupProfileParameter] = Field(min_length=1)
+
+
+class CalibrationRequest(BaseModel):
+    """Setup calibration: stock baseline plus per-parameter low/high sessions for one car."""
+
+    car: str = Field(min_length=1, max_length=200)
+    track: str = Field(min_length=1, max_length=200)
+    ai_driver: str = Field(min_length=1, max_length=200)
+    session_type: str = Field("practice", max_length=200)
+    laps: int = Field(3, ge=1, le=100)
+    parameters: list[str] = Field(default_factory=list, max_length=20,
+                                  description="Factors to calibrate; empty means the mapped core set")
+
+
+class RepeatabilityRequest(BaseModel):
+    """Repeatability check: the stock setup run N times to measure simulator variability."""
+
+    car: str = Field(min_length=1, max_length=200)
+    track: str = Field(min_length=1, max_length=200)
+    ai_driver: str = Field(min_length=1, max_length=200)
+    session_type: str = Field("practice", max_length=200)
+    laps: int = Field(3, ge=1, le=100)
+    runs: int = Field(5, ge=2, le=20)

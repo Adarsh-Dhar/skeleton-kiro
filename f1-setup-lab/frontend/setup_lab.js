@@ -64,6 +64,46 @@ function bindSimStatus() {
     const p = $('#sim-status'); if (p) { const tmp = document.createElement('div'); tmp.innerHTML = simStatusPanel(); p.replaceWith(tmp.firstElementChild); bindSimStatus(); }
   });
 }
+/* ---------------------------------------------------------- setup tools */
+/* Calibration, repeatability and safe-range profiles for the selected car (dashboard panel). */
+function setupToolsPanel() {
+  const cars = META?.session_options?.cars || [];
+  return `<div class="panel" id="setup-tools"><div class="row"><h2 style="margin:0">Setup tools</h2><div class="spacer"></div>
+    <select id="st-car" style="width:auto">${cars.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn small" id="st-calib">Calibrate parameters</button>
+      <button class="btn small" id="st-rep">Repeatability &times;5</button>
+      <span class="dim" id="st-status"></span></div>
+    <div id="st-out"></div></div>`;
+}
+function bindSetupTools() {
+  const car = () => $('#st-car')?.value;
+  const show = async (path) => {
+    const s = await api('GET', path);
+    const st = $('#st-status'); if (st) st.textContent = `${s.status}${s.current ? ` (${s.current})` : ''}`;
+    const done = s.status !== 'running';
+    if (done && s.stats) {
+      const t = s.stats;
+      $('#st-out').innerHTML = `<p class="hint">${esc(s.kind || 'job')}: mean ${fmt(t.mean_lap_time, 3)} s, std ${fmt(t.std_lap_time, 3)} s, CV ${t.cv != null ? (100 * t.cv).toFixed(2) + '%' : '—'}, range ${fmt(t.min_lap_time, 3)}–${fmt(t.max_lap_time, 3)} s over ${t.runs} runs</p>`;
+    }
+    if (done) clearInterval(stPoll); else stPoll = setInterval(() => show(path).catch(() => {}), 2000);
+  };
+  let stPoll = null;
+  $('#st-calib')?.addEventListener('click', async () => {
+    try {
+      const so = META.session_options || {};
+      const r = await api('POST', '/api/meta/setup-calibration', { car: car(), track: (so.tracks || [])[0], ai_driver: (so.ai_drivers || [])[0], session_type: 'practice', laps: 3 });
+      toast('Calibration started', true); show(`/api/meta/setup-calibration/${r.job_id}`);
+    } catch (e) { toast(e.message); }
+  });
+  $('#st-rep')?.addEventListener('click', async () => {
+    try {
+      const so = META.session_options || {};
+      const r = await api('POST', '/api/meta/repeatability', { car: car(), track: (so.tracks || [])[0], ai_driver: (so.ai_drivers || [])[0], session_type: 'practice', laps: 3, runs: 5 });
+      toast('Repeatability check started', true); show(`/api/meta/repeatability/${r.job_id}`);
+    } catch (e) { toast(e.message); }
+  });
+}
 /* --------------------------------------------------------------- dashboard */
 async function deleteExperiment(id, name, refresh) {
   if (!confirm(`Delete "${name}" and all of its runs? This cannot be undone.`)) return;
@@ -95,8 +135,8 @@ async function viewDashboard() {
     });
     return list;
   };
-  view().innerHTML = `<div class="row"><div><h1>Dashboard</h1><p class="sub">Setup experiments</p></div><div class="spacer"></div><a class="btn primary" href="#/new">Create new experiment</a></div><div class="panel" id="dash">Loading&hellip;</div>${simStatusPanel()}`;
-  bindSimStatus();
+  view().innerHTML = `<div class="row"><div><h1>Dashboard</h1><p class="sub">Setup experiments</p></div><div class="spacer"></div><a class="btn primary" href="#/new">Create new experiment</a></div><div class="panel" id="dash">Loading&hellip;</div>${simStatusPanel()}${setupToolsPanel()}`;
+  bindSimStatus(); bindSetupTools();
   const first = await draw();
   poll(async () => { try { const l = await draw(); if (!l.some((e) => ['running', 'queued'].includes(e.status))) clearInterval(pollTimer); } catch (_) {} }, 2000);
   return first;
@@ -312,16 +352,20 @@ async function viewRuns(id) {
     root.innerHTML = expHeader(d, 'runs') + `<div class="kpis"><div class="kpi"><b>${c.completed}</b><span>completed</span></div><div class="kpi"><b>${c.running}</b><span>running</span></div><div class="kpi"><b>${c.queued}</b><span>queued</span></div>
       <div class="kpi ${c.failed ? 'bad' : ''}"><b>${c.failed}</b><span>failed</span></div><div class="kpi good"><b>${d.best ? fmt(d.best.lap_time, 3) : '&mdash;'}</b><span>best feasible lap (s)</span></div></div>
       <div class="row" style="margin-bottom:12px"><button class="btn primary" id="run" ${c.queued && !c.running ? '' : 'disabled'}>Run queued</button><button class="btn" id="cancel" ${c.queued || c.running ? '' : 'disabled'}>Cancel</button>
-      <button class="btn" id="retry" ${c.failed ? '' : 'disabled'}>Retry ${c.failed} failed</button><span class="spacer"></span><label class="dim" for="srcf">Show</label> <select id="srcf" style="width:auto"><option value="all" ${srcFilter === 'all' ? 'selected' : ''}>all runs</option><option value="original" ${srcFilter === 'original' ? 'selected' : ''}>original design + optimiser</option><option value="extra" ${srcFilter === 'extra' ? 'selected' : ''}>Augmentation runs only (${d.extra_runs || 0})</option></select> <a class="btn" href="/api/experiments/${esc(id)}/export/runs.csv">Export runs CSV</a></div>
+      <button class="btn" id="retry" ${c.failed ? '' : 'disabled'}>Retry ${c.failed} failed</button><button class="btn" id="recover" ${c.failed ? '' : 'disabled'} title="Retry transient failures, replace infeasible setups, pause on unexplained faults">Auto-recover</button><span class="spacer"></span><label class="dim" for="srcf">Show</label> <select id="srcf" style="width:auto"><option value="all" ${srcFilter === 'all' ? 'selected' : ''}>all runs</option><option value="original" ${srcFilter === 'original' ? 'selected' : ''}>original design + optimiser</option><option value="extra" ${srcFilter === 'extra' ? 'selected' : ''}>Augmentation runs only (${d.extra_runs || 0})</option></select> <a class="btn" href="/api/experiments/${esc(id)}/export/runs.csv">Export runs CSV</a></div>
       ${runCharts(d)}<div class="panel"><h2>Runs</h2><div style="overflow:auto;max-height:560px"><table><thead><tr><th>#</th><th>Status</th>${names.map((n) => `<th class="num">${esc(flabel(d, n))}</th>`).join('')}<th class="num">Lap (s)</th><th class="num">${esc(secondShort(d))}</th><th>Feasible</th><th class="num">Tries</th><th></th></tr></thead><tbody>
       ${d.runs.map((r) => `<tr><td class="mono">${r.order + 1}</td><td>${statusChip(r.status)}${r.status === 'running' ? ' <i class="led run"></i>' : ''}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)}</td>`).join('')}
       <td class="num">${r.outcomes.lap_time !== undefined ? fmt(r.outcomes.lap_time, 3) : ''}</td><td class="num">${r.outcomes[secondMetric(d)] !== undefined ? fmt(r.outcomes[secondMetric(d)], 1) : ''}</td>
       <td>${r.feasible === true ? '<span class="good">yes</span>' : r.feasible === false ? '<span class="badc">NO</span>' : ''}</td><td class="num">${r.attempts}</td>
       <td>${sourceChip(r)}</td>
-      <td>${r.error ? `<span class="badc" title="${esc(r.error)}">${esc(r.error.slice(0, 60))}</span>` : ''}${r.diagnostics_url ? ` <a class="dim" href="${esc(r.diagnostics_url)}" target="_blank" title="run diagnostics">diag</a>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+      <td>${r.error ? `${r.failure_class ? `<span class="chip" title="failure class">${esc(r.failure_class.replaceAll('_', ' '))}</span> ` : ''}<span class="badc" title="${esc(r.error)}">${esc(r.error.slice(0, 60))}</span>` : ''}${r.diagnostics_url ? ` <a class="dim" href="${esc(r.diagnostics_url)}" target="_blank" title="run diagnostics">diag</a>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
     $('#srcf')?.addEventListener('change', (e) => { srcFilter = e.target.value; draw(); });
     $('#run')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/execute`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
     $('#cancel')?.addEventListener('click', async () => { await api('POST', `/api/experiments/${id}/cancel`); draw(); });
+    $('#recover')?.addEventListener('click', async () => {
+      try { await api('POST', `/api/experiments/${id}/recover`); toast('Auto-recovery started', true); poll(draw, 1500); draw(); }
+      catch (e) { toast(e.message); }
+    });
     $('#retry')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/retry`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
     return d;
   };

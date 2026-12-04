@@ -31,6 +31,7 @@ import hashlib
 import os
 import re
 import shutil
+import signal
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -53,6 +54,7 @@ from f1lab.adapters.speed_dreams.result_parser import (
     MS_TO_KMH,
     SPEED_SOURCE_UNIT,
     TOP_SPEED_UNIT,
+    NoCompletedLapError,
     ParsedResult,
     parse_result,
 )
@@ -67,11 +69,18 @@ _LOG_TAIL_LINES = 20
 
 
 class SpeedDreamsError(AdapterError):
-    """``AdapterError`` that states whether a retry could help (design error table)."""
+    """``AdapterError`` that states whether a retry could help (design error table).
 
-    def __init__(self, message: str, *, retryable: bool = False) -> None:
+    ``failure_kind`` is a stable machine-readable category (``timeout``, ``engine_abort``,
+    ``engine_exit``, ``driver_preparation``, ``no_completed_lap``, ``missing_result``,
+    ``invalid_result``, ``cancelled``) so callers can tell an infeasible configuration apart from an
+    infrastructure fault without parsing the message.
+    """
+
+    def __init__(self, message: str, *, retryable: bool = False, failure_kind: str | None = None) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.failure_kind = failure_kind
 
 
 def simulation_seed(run_id: str) -> int:
@@ -277,15 +286,20 @@ class SpeedDreamsAdapter:
             self._active.pop(ctx.run_id, None)
         if outcome.timed_out:
             raise SpeedDreamsError(
-                f"run timed out after {self.run_timeout_seconds:g} seconds", retryable=True
+                f"run timed out after {self.run_timeout_seconds:g} seconds",
+                retryable=True, failure_kind="timeout",
             )
         if outcome.cancelled:
-            raise SpeedDreamsError("run was cancelled", retryable=False)
+            raise SpeedDreamsError("run was cancelled", retryable=False, failure_kind="cancelled")
         if outcome.exit_code != 0:
+            # SIGABRT (-6) is an engine-level abort, usually deterministic for a given setup or
+            # installation: capture the diagnostics but do not spend retries on the same configuration.
+            abort = outcome.exit_code == -signal.SIGABRT
             raise SpeedDreamsError(
                 f"engine exited with status {outcome.exit_code}; last output:\n"
                 f"{_tail(outcome.stdout_path, outcome.stderr_path)}",
-                retryable=True,
+                retryable=not abort,
+                failure_kind="engine_abort" if abort else "engine_exit",
             )
         try:
             parsed = await asyncio.to_thread(parse_result, run_dir)  # AdapterError names the path or parse error
@@ -297,6 +311,7 @@ class SpeedDreamsAdapter:
             raise SpeedDreamsError(
                 f"{exc}; last output:\n{_tail(outcome.stdout_path, outcome.stderr_path)}",
                 retryable=False,
+                failure_kind=self._result_failure_kind(exc, outcome),
             ) from exc
         requested = ctx.metadata.get("requested_metrics")
         measurements = self._measurements(ctx.run_id, parsed, requested)
@@ -313,6 +328,27 @@ class SpeedDreamsAdapter:
                 "simulation_seed": simulation_seed(ctx.run_id),
             },
         )
+
+    _NO_LAP_SIGNATURES = (
+        "too long to finish the lap",
+        "did not finish",
+        "no completed lap",
+        "eliminated",
+        "no competitor",
+    )
+
+    @classmethod
+    def _result_failure_kind(cls, exc: AdapterError, outcome) -> str:
+        """Classify a missing/unusable result: a completed session with no lap is a setup problem,
+        a missing file with no such evidence is an unexplained simulator fault."""
+        if isinstance(exc, NoCompletedLapError):
+            return "no_completed_lap"
+        if "not found" not in str(exc).lower():
+            return "invalid_result"
+        tail = _tail(outcome.stdout_path, outcome.stderr_path).lower()
+        if any(sig in tail for sig in cls._NO_LAP_SIGNATURES):
+            return "no_completed_lap"
+        return "missing_result"
 
     def _refuse_user_directory(self, run_dir: Path) -> None:
         user_dir = (Path.home() / ".speed-dreams-2").resolve()

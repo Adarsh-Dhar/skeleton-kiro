@@ -82,6 +82,15 @@ class ParsedResult:
     )
 
 
+class NoCompletedLapError(AdapterError):
+    """A result file exists and parses, but records no completed lap.
+
+    Distinct from a missing or unparseable file: the session ran, the driver simply never finished a
+    lap (e.g. eliminated for "too long to finish the lap"). For a fixed configuration this is a
+    property of the setup, not an infrastructure fault.
+    """
+
+
 def expected_result_path(run_dir: Path) -> Path:
     """The path named in the error when no result file exists."""
     return Path(run_dir) / "localdir" / "results" / "<session>" / "results-<date>-<time>.xml"
@@ -149,7 +158,7 @@ def parse_result(run_dir: Path) -> ParsedResult:
     results = _sub(track, "Results")
     session = next((s for s in results.findall("section") if _lap_sections(s)), None)
     if session is None:
-        raise AdapterError(f"result file {path} has no completed lap under Results/<session>/<lap>")
+        raise NoCompletedLapError(f"result file {path} has no completed lap under Results/<session>/<lap>")
 
     laps: list[ParsedLap] = []
     for number, sec in _lap_sections(session):

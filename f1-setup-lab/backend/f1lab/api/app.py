@@ -34,10 +34,13 @@ from f1lab import errors as app_errors
 from f1lab.api.schemas import (
     METHODS,
     AnalysisRequest,
+    CalibrationRequest,
     ExperimentRequest,
+    RepeatabilityRequest,
     OptimiseRequest,
     ResponseSurfaceRequest,
     RunExtraRequest,
+    SetupProfileRequest,
 )
 from f1lab.provenance import NOTICES, SD_FACTOR_LABELS, SPEED_DREAMS_NOTICE
 from f1lab.services import lab as lab_module
@@ -184,6 +187,42 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
         """The car's Mapped_Factors and Discovered_Parameters with real ranges (read-only; no Speed Dreams file is written)."""
         return lab.car_factors(car)
 
+    @app.get("/api/meta/setup-profiles/{car}")
+    def setup_profile(car: str):
+        """Every adjustable parameter of the car with its simulator range and safe experimental range."""
+        return lab.setup_profile_view(car)
+
+    @app.put("/api/meta/setup-profiles/{car}")
+    def save_setup_profile(car: str, req: SetupProfileRequest):
+        """Store the car's safe experimental ranges (validated against the simulator-declared ranges)."""
+        return lab.save_setup_profile(car, {k: v.model_dump() for k, v in req.parameters.items()})
+
+    @app.post("/api/meta/setup-calibration", status_code=202)
+    async def setup_calibration(req: CalibrationRequest):
+        """Start a background calibration: stock baseline, then each parameter at its proposed low/high."""
+        return lab.calibration_start(req.car, req.track, req.ai_driver, req.session_type, req.laps, req.parameters)
+
+    @app.get("/api/meta/setup-calibration/{job_id}")
+    def setup_calibration_status(job_id: str):
+        return lab.calibration_status(job_id)
+
+    @app.post("/api/meta/setup-calibration/{job_id}/cancel")
+    def setup_calibration_cancel(job_id: str):
+        return lab.calibration_cancel(job_id)
+
+    @app.post("/api/meta/repeatability", status_code=202)
+    async def repeatability(req: RepeatabilityRequest):
+        """Start a background repeatability check: the stock setup run N times."""
+        return lab.repeatability_start(req.car, req.track, req.ai_driver, req.session_type, req.laps, req.runs)
+
+    @app.get("/api/meta/repeatability/{job_id}")
+    def repeatability_status(job_id: str):
+        return lab.calibration_status(job_id)
+
+    @app.post("/api/meta/repeatability/{job_id}/cancel")
+    def repeatability_cancel(job_id: str):
+        return lab.calibration_cancel(job_id)
+
     @app.get("/api/meta/run-estimate")
     def run_estimate(laps: int, run_budget: int):
         """Speed Dreams run budget limits and the estimated total run time for the new-experiment form."""
@@ -231,6 +270,20 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
     async def retry(exp_id: str):
         result = lab.retry_failed(exp_id)
         return await result if inspect.isawaitable(result) else result
+
+    @app.post("/api/experiments/{exp_id}/recover", status_code=202)
+    async def recover(exp_id: str):
+        """Start the bounded auto-recovery controller: retry transient failures, replace infeasible
+        configurations, pause on unexplained simulator faults."""
+        return lab.recovery_start(exp_id)
+
+    @app.get("/api/experiments/{exp_id}/recover/status")
+    def recover_status(exp_id: str):
+        return lab.recovery_status(exp_id)
+
+    @app.post("/api/experiments/{exp_id}/recover/cancel")
+    def recover_cancel(exp_id: str):
+        return lab.recovery_cancel(exp_id)
 
     # ------------------------------------------------------------ analysis / optimisation
     @app.post("/api/experiments/{exp_id}/analysis")

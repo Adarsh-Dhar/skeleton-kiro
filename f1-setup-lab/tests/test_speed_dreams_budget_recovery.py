@@ -118,7 +118,8 @@ async def test_complete_experiment_through_background_runner_and_service(tmp_pat
     lab.create(request("sd-full"))
     await lab.execute("sd-full")
     d = await settle(lab, "sd-full")
-    assert d["counts"]["completed"] == len(d["runs"]) == len(runner.started) - 1 > 0  # -1: the baseline preflight
+    pilots = min(4, len(d["runs"]))  # preflight: 1 baseline + up to 4 pilot configurations
+    assert d["counts"]["completed"] == len(d["runs"]) == len(runner.started) - 1 - pilots > 0
     for r in d["runs"]:
         assert r["status"] == "completed" and r["outcomes"]["lap_time"] > 0
     analysis = await lab.analyse("sd-full")
@@ -179,7 +180,8 @@ async def test_unrecoverable_runs_fail_with_reason_then_failed_runs_continue(tmp
     assert await lab3.startup() == []  # failed runs are never retried implicitly
     assert await lab3.retry_failed("sd-lost") == {"retried": len(ids)}
     d = await settle(lab3, "sd-lost")
-    assert d["counts"]["completed"] == len(ids) and len(runner3.started) == len(ids) + 1  # +1: the baseline preflight
+    pilots = min(4, len(ids))  # preflight: 1 baseline + up to 4 pilot configurations
+    assert d["counts"]["completed"] == len(ids) and len(runner3.started) == len(ids) + 1 + pilots
     await lab3.shutdown()
 
 

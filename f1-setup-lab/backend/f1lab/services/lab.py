@@ -16,6 +16,7 @@ import os
 import random
 import shutil
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,8 @@ from f1lab.adapters.speed_dreams_adapter import DEFAULT_RUN_TIMEOUT_S, SUPPORTED
 from f1lab.api.schemas import ExperimentRequest
 from f1lab.provenance import SD_FACTOR_LABELS, label_for, notice_for
 from f1lab.services import narrative, report_html, sufficiency
+from f1lab.services import auto_recovery
+from f1lab.services.setup_profiles import SetupProfiles, repo_profiles_dir
 
 ADAPTER_PREFIX = "f1-sim/"
 ENV_MAX_EXPERIMENT_SECONDS = "SPEED_DREAMS_MAX_EXPERIMENT_SECONDS"
@@ -186,6 +189,38 @@ def validate_run_budget(run_budget: Any, laps: int, max_experiment_seconds: floa
     return run_budget
 
 
+def failure_class(error: str | None) -> str | None:
+    """Machine-readable failure category of a run error, so an infeasible setup is never confused
+    with an infrastructure fault. Order matters: the simulator log tail is embedded in the message,
+    so the no-lap signatures must be checked before the bare 'result file not found' one."""
+    if not error:
+        return None
+    e = error.lower()
+    if "driver roster" in e or "driverpreparationerror" in e or "driver preparation" in e:
+        return "driver_preparation"
+    if "timed out" in e or "timeout" in e:
+        return "timeout"
+    if "status -6" in e or "sigabrt" in e or "abort" in e:
+        return "engine_abort"
+    if "engine exited with status" in e:
+        return "engine_exit"
+    if ("no completed lap" in e or "too long to finish the lap" in e or "did not finish" in e
+            or "elimininated" in e or "no competitor" in e):
+        return "no_completed_lap"
+    if "result file not found" in e:
+        return "missing_result"
+    if "cannot be parsed" in e or "is not a finite number" in e or "lacks" in e or "missing metric" in e:
+        return "invalid_result"
+    if "invalid configuration" in e or "outside [" in e or "not adjustable" in e or "unmapped factor" in e:
+        return "invalid_setup"
+    if ("engine is not installed" in e or "engine is missing" in e or "not supported" in e
+            or "engine could not be started" in e or "engine version" in e):
+        return "infrastructure"
+    if "cancelled" in e or "canceled" in e:
+        return "cancelled"
+    return "unknown"
+
+
 def measurement_definitions() -> list[MeasurementDefinition]:
     # Derivable_Metrics only: never an estimated or zero-filled metric (Requirement 6.6)
     return [
@@ -231,6 +266,11 @@ class LabService:
         self._preflighted: set[str] = set()  # experiments whose baseline simulation already passed
         self._extra_tasks: dict[str, asyncio.Task] = {}  # experiment id -> live Run-extra controller
         self._extra_cancel: set[str] = set()  # extension ids whose cancellation was requested
+        # Safe experimental ranges: user-saved profiles persist under the data dir; the checked-in
+        # config/setup_profiles directory acts as a read-only fallback of defaults.
+        self.setup_profiles = SetupProfiles(self.data_dir / "setup-profiles", fallback=(repo_profiles_dir(),))
+        self._calibration_jobs: dict[str, dict[str, Any]] = {}  # setup-calibration job id -> live job
+        self._recovery_jobs: dict[str, dict[str, Any]] = {}  # experiment id -> live recovery controller
         env_max = os.environ.get(ENV_MAX_EXPERIMENT_SECONDS, "").strip()
         self.max_experiment_seconds: float = (
             max_experiment_seconds if max_experiment_seconds is not None else (float(env_max) if env_max else DEFAULT_MAX_EXPERIMENT_SECONDS)
@@ -319,11 +359,15 @@ class LabService:
         Read-only: reads the car's Setup_File under the Speed Dreams data directory; raises ValueError when the
         installation or the car is unavailable."""
         fm = FactorMapping(self._resolve_speed_dreams_datadir())
+        profile = self.setup_profiles.load(car) or {}
 
         def entry(ref, name: str) -> dict[str, Any]:
             lo, hi = (from_sim_unit(v, _SD_APP_UNITS[name], ref.unit) for v in (ref.min, ref.max))
+            safe = profile.get(name)
             return {"low": lo, "high": hi, "unit": _SD_APP_UNITS[name], "sim_unit": ref.unit,
-                    "label": SD_FACTOR_LABELS.get(name, name), "parameter": f"{ref.section}/{ref.attribute}"}  # fmt: skip
+                    "label": SD_FACTOR_LABELS.get(name, name), "parameter": f"{ref.section}/{ref.attribute}",
+                    "safe_low": safe[0] if safe else None, "safe_high": safe[1] if safe else None,
+                    "profiled": safe is not None}  # fmt: skip
 
         def adjustable(name, ref):
             return from_sim_unit(ref.min, _SD_APP_UNITS[name], ref.unit) < from_sim_unit(ref.max, _SD_APP_UNITS[name], ref.unit)
@@ -350,9 +394,26 @@ class LabService:
             except OSError:
                 return []
 
+        def warmup_logs() -> dict[str, list[str]]:
+            """Tail of each driver-preparation warm-up log; the API otherwise only shows the main session output."""
+            if latest is None or not latest.is_dir():
+                return {}
+            out: dict[str, list[str]] = {}
+            for path in sorted(latest.glob("warmup-*")):
+                if path.suffix not in (".log", ".err"):
+                    continue
+                try:
+                    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+                except OSError:
+                    continue
+                if lines:
+                    out[path.name] = lines[-20:]
+            return out
+
         return {
             "run_id": run_id, "experiment_id": exp_id, "status": run.status.value, "attempts": run.attempts, "error": run.error,
             "run_directory": str(latest) if latest else None, "stdout_tail": tail("stdout.log"), "stderr_tail": tail("stderr.log"),
+            "warmup_logs": warmup_logs(),
         }  # fmt: skip
 
     def cached_simulator_status(self) -> SimulatorStatus | None:
@@ -447,8 +508,10 @@ class LabService:
         d = req.design
         validate_run_budget(d.run_budget, laps, self.max_experiment_seconds)
         fm = FactorMapping(self._resolve_speed_dreams_datadir())
+        profile = self.setup_profiles.load(opts["car"]) or {}
         mapped = fm.mapped_factors(opts["car"])
         factors = []
+        safe_ranges: dict[str, list[float]] = {}
         for name, ref in mapped.items():
             lo, hi = (from_sim_unit(v, _SD_APP_UNITS[name], ref.unit) for v in (ref.min, ref.max))
             # Exclude fixed or invalid ranges.
@@ -458,6 +521,7 @@ class LabService:
                 and lo < hi
             ):
                 continue
+            lo, hi = self._effective_bounds(opts["car"], name, lo, hi, profile, safe_ranges)
             factors.append(Factor(name=name, factor_type="continuous", lower=lo, upper=hi, unit=_SD_APP_UNITS[name], default=round((lo + hi) / 2, 6)))
         if len(factors) < 2:
             raise ValueError(f"car '{opts['car']}' offers fewer than two adjustable mapped factors; choose another car")
@@ -471,6 +535,7 @@ class LabService:
             lo, hi = (from_sim_unit(v, _SD_APP_UNITS[name], ref.unit) for v in (ref.min, ref.max))
             if not lo < hi:
                 raise ValueError(f"car '{opts['car']}': discovered parameter '{name}' is not adjustable (range [{lo}, {hi}])")
+            lo, hi = self._effective_bounds(opts["car"], name, lo, hi, profile, safe_ranges)
             factors.append(Factor(name=name, factor_type="continuous", lower=lo, upper=hi, unit=_SD_APP_UNITS[name], default=round((lo + hi) / 2, 6)))
         method, options = self._design_options(req, len(factors))
         return ExperimentSpec(
@@ -481,8 +546,31 @@ class LabService:
             adapter_name=ADAPTER_PREFIX + exp_id, run_budget=d.run_budget, random_seed=d.seed,
             execution=ExecutionPolicy(max_retries=req.simulator.max_retries, max_concurrency=1, run_timeout_seconds=DEFAULT_RUN_TIMEOUT_S),
             metadata={"app": "f1-setup-lab", "synthetic": False, "mode": SPEED_DREAMS_MODE, **opts,
-                      "estimated_minutes": estimated_minutes(d.run_budget, laps), "design_settings": self.design_settings_applied(req)},
+                      "estimated_minutes": estimated_minutes(d.run_budget, laps), "design_settings": self.design_settings_applied(req),
+                      "safe_ranges": safe_ranges},
         )  # fmt: skip
+
+    @staticmethod
+    def _effective_bounds(car: str, name: str, lo: float, hi: float,
+                          profile: dict[str, tuple[float, float]],
+                          safe_ranges: dict[str, list[float]]) -> tuple[float, float]:
+        """Intersect the simulator-declared range ``[lo, hi]`` with the car's profile safe range.
+
+        A profile narrows the experimental region; it can never widen it beyond what the Setup_File
+        declares. A safe range that does not overlap the simulator range is a configuration error and
+        is refused, not silently ignored."""
+        safe = profile.get(name)
+        if safe is None:
+            return lo, hi
+        slo, shi = safe
+        nlo, nhi = max(lo, slo), min(hi, shi)
+        if nlo >= nhi:
+            raise ValueError(
+                f"car '{car}': setup profile safe range [{slo}, {shi}] for '{name}' does not overlap "
+                f"the simulator range [{lo}, {hi}]"
+            )
+        safe_ranges[name] = [nlo, nhi]
+        return nlo, nhi
 
     @staticmethod
     def design_settings_applied(req: ExperimentRequest) -> dict[str, Any]:
@@ -556,6 +644,7 @@ class LabService:
                                  and r.metadata.get("predicted_lap_time") is not None else None),
             "source_label": source_label,
             "failure_reason": r.error if r.status == RunStatus.FAILED else None,
+            "failure_class": failure_class(r.error) if r.status == RunStatus.FAILED else None,
             "diagnostics_url": f"/api/experiments/{r.experiment_id}/runs/{r.run_id}/diagnostics" if r.status == RunStatus.FAILED else None,
             "quality_warnings": r.metadata.get("quality_warnings", [])[:5],
         }  # fmt: skip
@@ -722,7 +811,353 @@ class LabService:
                 last_exc = exc
         if last_exc is not None:
             raise Conflict(f"baseline preflight simulation failed: {type(last_exc).__name__}: {last_exc}") from last_exc
+        await self._pilot_check(exp_id, res, name, adapter, pending)
         self._preflighted.add(exp_id)
+
+    @staticmethod
+    def _pilot_configurations(pending: list, count: int = 4) -> list:
+        """Up to ``count`` queued runs spread evenly across the design (deterministic)."""
+        if len(pending) <= count:
+            return list(pending)
+        idx = sorted({round(i * (len(pending) - 1) / (count - 1)) for i in range(count)})
+        return [pending[i] for i in idx]
+
+    async def _pilot_check(self, exp_id: str, res: ExperimentResult, adapter_name: str,
+                           adapter, pending: list) -> None:
+        """Execute a few representative queued configurations before bulk execution.
+
+        Range validation and a stock-setup baseline prove the pipeline works, but not that the
+        experimental combinations themselves are drivable. A pilot that cannot complete a lap must
+        stop the experiment here — before the run budget is spent — not be discovered halfway through.
+        Pilot runs are adapter-level only: they create no Run records and never enter the analysis."""
+        pilots = self._pilot_configurations(pending)
+        if not pilots:
+            return
+        metrics = sorted(m.metric for m in res.spec.measurement_definitions)
+        for r in pilots:
+            # Two attempts, like the baseline: a transient engine fault must not block the experiment,
+            # while a configuration that deterministically cannot complete a lap fails both.
+            # Sequential on purpose: runners may carry per-run mutable state, so pilots must not overlap.
+            last_exc: Exception | None = None
+            for attempt in (1, 2):
+                ctx = ExecutionContext(
+                    experiment_id=exp_id, run_id=f"pilot-{r.run_id}", configuration=dict(r.configuration),
+                    metadata={"requested_metrics": metrics},
+                    adapter_name=adapter_name, attempt=attempt, idempotency_key=f"pilot-{exp_id}-{r.run_id}",
+                    random_seed=res.spec.random_seed,
+                )  # fmt: skip
+                try:
+                    await adapter.execute_run(ctx)
+                    last_exc = None
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    last_exc = exc
+            if last_exc is not None:
+                raise Conflict(
+                    f"preflight pilot '{r.run_id}' failed ({type(last_exc).__name__}: {last_exc}); the design may "
+                    "contain configurations the car cannot run — narrow the safe ranges or fix the "
+                    "adapter before executing"
+                ) from last_exc
+
+    # ------------------------------------------------------------------ setup profiles & calibration
+    _MAPPED_NAMES = {s.name for s in MAPPED_FACTOR_SPECS}
+
+    def setup_profile_view(self, car: str) -> dict[str, Any]:
+        """Every adjustable parameter of ``car`` with its simulator range and, when a profile exists,
+        the approved safe experimental range (app units). Read-only."""
+        fm = FactorMapping(self._resolve_speed_dreams_datadir())
+        profile = self.setup_profiles.load(car) or {}
+        specs = {s.name: s for s in (*MAPPED_FACTOR_SPECS, *DISCOVERED_PARAMETER_SPECS)}
+        refs = {**fm.discovered_parameters(car), **fm.mapped_factors(car)}
+        parameters: dict[str, Any] = {}
+        for name, ref in refs.items():
+            spec = specs.get(name)
+            if spec is None or not spec.experimental:
+                continue
+            lo = from_sim_unit(ref.min, _SD_APP_UNITS[name], ref.unit)
+            hi = from_sim_unit(ref.max, _SD_APP_UNITS[name], ref.unit)
+            if not lo < hi:
+                continue
+            safe = profile.get(name)
+            parameters[name] = {
+                "unit": _SD_APP_UNITS[name], "sim_low": lo, "sim_high": hi, "mapped": name in self._MAPPED_NAMES,
+                "safe_low": safe[0] if safe else None, "safe_high": safe[1] if safe else None,
+                "profiled": safe is not None, "label": SD_FACTOR_LABELS.get(name, name),
+            }  # fmt: skip
+        return {"car_id": car, "profile_exists": bool(profile), "parameters": parameters}
+
+    def save_setup_profile(self, car: str, parameters: dict[str, dict[str, float]]) -> dict[str, Any]:
+        """Validate and store a safe-range profile for ``car``; returns the updated view."""
+        known = self.setup_profile_view(car)["parameters"]
+        cleaned: dict[str, dict[str, float]] = {}
+        for name, entry in parameters.items():
+            info = known.get(name)
+            if info is None:
+                raise ValueError(f"car '{car}' has no adjustable setup parameter '{name}'")
+            try:
+                lo, hi = float(entry["safe_min"]), float(entry["safe_max"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError(f"'{name}': safe_min and safe_max must be numbers") from exc
+            if not (math.isfinite(lo) and math.isfinite(hi)) or not lo < hi:
+                raise ValueError(f"'{name}': safe_min must be a finite number below safe_max")
+            if hi <= info["sim_low"] or lo >= info["sim_high"]:
+                raise ValueError(
+                    f"'{name}': safe range [{lo}, {hi}] does not overlap the simulator range "
+                    f"[{info['sim_low']}, {info['sim_high']}]"
+                )
+            cleaned[name] = {"safe_min": lo, "safe_max": hi}
+        if not cleaned:
+            raise ValueError("a setup profile needs at least one parameter")
+        self.setup_profiles.save(car, cleaned)
+        return self.setup_profile_view(car)
+
+    def calibration_start(self, car: str, track: str, ai_driver: str, session_type: str, laps: int,
+                          parameters: list[str] | None = None) -> dict[str, Any]:
+        """Start a setup-calibration job: one stock baseline, then each selected parameter at its
+        proposed low and high value with everything else stock. Runs sequentially in the background;
+        poll ``calibration_status``. A failed step never stops the remaining ones."""
+        self.require_simulator_available()
+        view = self.setup_profile_view(car)
+        adjustable = {n: i for n, i in view["parameters"].items()}
+        if parameters:
+            unknown = [p for p in parameters if p not in adjustable]
+            if unknown:
+                raise ValueError(f"car '{car}' has no adjustable setup parameter(s): {', '.join(unknown)}")
+            selected = list(dict.fromkeys(parameters))
+        else:
+            # default: the mapped factors first (the conservative core set), then profiled extras
+            selected = [n for n in adjustable if adjustable[n]["mapped"]] or list(adjustable)[:4]
+        if not selected:
+            raise ValueError(f"car '{car}' has no adjustable setup parameters to calibrate")
+        fm = FactorMapping(self._resolve_speed_dreams_datadir())
+        profile = self.setup_profiles.load(car) or {}
+        stock = fm.read_setup_file(car, fm.setup_path(car), factors=selected)
+        steps: list[dict[str, Any]] = [{"kind": "baseline", "run_id": "baseline", "configuration": dict(stock)}]
+        for name in selected:
+            info = adjustable[name]
+            lo, hi = self._effective_bounds(car, name, info["sim_low"], info["sim_high"], profile, {})
+            for bound, value in (("low", lo), ("high", hi)):
+                cfg = dict(stock)
+                cfg[name] = value
+                steps.append({"kind": "parameter", "parameter": name, "bound": bound,
+                              "run_id": f"{name}-{bound}", "configuration": cfg})
+        job_id = uuid.uuid4().hex[:12]
+        adapter = SpeedDreamsAdapter(
+            f"f1-calibration-{job_id}", runner=self.speed_dreams_runner,
+            factor_mapping=FactorMapping(self._resolve_speed_dreams_datadir()),
+            runs_root=self.data_dir / "speed-dreams-runs",
+            car=car, track=track, laps=laps, ai_driver=ai_driver, session_type=session_type,
+            status=self.simulator_status, run_timeout_seconds=DEFAULT_RUN_TIMEOUT_S,
+        )  # fmt: skip
+        job = {"job_id": job_id, "status": "running", "car": car, "track": track, "ai_driver": ai_driver,
+               "session_type": session_type, "laps": laps, "parameters": selected, "steps": [],
+               "current": None, "error": None, "created_at": datetime.now(UTC).isoformat(),
+               "cancel_requested": False}
+        self._calibration_jobs[job_id] = job
+        asyncio.create_task(self._calibration_loop(job_id, adapter, steps))
+        return {"job_id": job_id, "status": "running", "steps_planned": len(steps), "parameters": selected}
+
+    async def _calibration_loop(self, job_id: str, adapter: SpeedDreamsAdapter, steps: list[dict[str, Any]]) -> None:
+        job = self._calibration_jobs[job_id]
+        metrics = sorted(m.metric for m in measurement_definitions())
+        try:
+            for step in steps:
+                if job["cancel_requested"]:
+                    job["status"] = "cancelled"
+                    return
+                job["current"] = step["run_id"]
+                ctx = ExecutionContext(
+                    experiment_id=f"calibration-{job_id}", run_id=step["run_id"],
+                    configuration=step["configuration"], metadata={"requested_metrics": metrics},
+                    adapter_name=adapter.metadata.name, attempt=1,
+                    idempotency_key=f"{job_id}-{step['run_id']}", random_seed=0,
+                )  # fmt: skip
+                record = {k: step[k] for k in ("kind", "run_id", "parameter", "bound") if k in step}
+                record["configuration"] = dict(step["configuration"])
+                try:
+                    resp = await adapter.execute_run(ctx)
+                except Exception as exc:  # noqa: BLE001 - record and continue with the next step
+                    record.update(status="failed", error=f"{type(exc).__name__}: {exc}")
+                else:
+                    lap_times = [m.value for m in resp.measurements if m.metric == "lap_time"]
+                    record.update(status="completed", lap_times=lap_times,
+                                  best_lap_time=min(lap_times) if lap_times else None)
+                job["steps"].append(record)
+            job["status"] = "done"
+            vals = [s.get("best_lap_time") for s in job["steps"] if s.get("status") == "completed" and s.get("best_lap_time") is not None]
+            if len(vals) >= 2:
+                mean = sum(vals) / len(vals)
+                var = sum((v - mean) ** 2 for v in vals) / (len(vals) - 1)
+                job["stats"] = {"runs": len(vals), "mean_lap_time": mean, "std_lap_time": math.sqrt(var),
+                                "cv": math.sqrt(var) / mean if mean else None, "min_lap_time": min(vals), "max_lap_time": max(vals)}
+        except Exception as exc:  # noqa: BLE001
+            log.exception("setup calibration %s failed", job_id)
+            job["status"] = "failed"
+            job["error"] = f"{type(exc).__name__}: {exc}"
+        finally:
+            job["current"] = None
+
+    def repeatability_start(self, car: str, track: str, ai_driver: str, session_type: str, laps: int,
+                            runs: int = 5) -> dict[str, Any]:
+        """Run the stock setup ``runs`` times to measure simulator repeatability (mean, std, CV)."""
+        self.require_simulator_available()
+        if not 2 <= runs <= 20:
+            raise ValueError("runs must be from 2 to 20")
+        fm = FactorMapping(self._resolve_speed_dreams_datadir())
+        stock = fm.read_setup_file(car, fm.setup_path(car), factors=[])
+        job_id = uuid.uuid4().hex[:12]
+        adapter = SpeedDreamsAdapter(
+            f"f1-repeatability-{job_id}", runner=self.speed_dreams_runner,
+            factor_mapping=FactorMapping(self._resolve_speed_dreams_datadir()),
+            runs_root=self.data_dir / "speed-dreams-runs",
+            car=car, track=track, laps=laps, ai_driver=ai_driver, session_type=session_type,
+            status=self.simulator_status, run_timeout_seconds=DEFAULT_RUN_TIMEOUT_S,
+        )  # fmt: skip
+        steps = [{"kind": "repeat", "run_id": f"repeat-{i + 1}", "configuration": dict(stock)} for i in range(runs)]
+        job = {"job_id": job_id, "status": "running", "kind": "repeatability", "car": car, "track": track,
+               "ai_driver": ai_driver, "session_type": session_type, "laps": laps, "parameters": [],
+               "steps": [], "current": None, "error": None, "created_at": datetime.now(UTC).isoformat(),
+               "cancel_requested": False}
+        self._calibration_jobs[job_id] = job
+        asyncio.create_task(self._calibration_loop(job_id, adapter, steps))
+        return {"job_id": job_id, "status": "running", "steps_planned": len(steps)}
+
+    # ------------------------------------------------------------------ automatic recovery
+    def recovery_start(self, exp_id: str) -> dict[str, Any]:
+        """Start the bounded recovery controller for an experiment with failed runs."""
+        res = self._result(exp_id)
+        if self._recovery_alive(exp_id):
+            raise Conflict("a recovery controller is already active for this experiment")
+        failed = [r for r in res.runs if r.status == RunStatus.FAILED]
+        if not failed:
+            raise Conflict("no failed runs to recover")
+        if any(r.status in (RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.CREATED, RunStatus.WAITING_FOR_MEASUREMENTS) for r in res.runs):
+            raise Conflict("wait for the current runs to finish before recovering")
+        self._register_adapter(res.spec)
+        job = {"experiment_id": exp_id, "status": "running", "actions": [], "consecutive_infra": 0,
+               "error": None, "started_at": datetime.now(UTC).isoformat(), "cancel_requested": False,
+               "summary": None}
+        self._recovery_jobs[exp_id] = job
+        asyncio.create_task(self._recovery_loop(exp_id))
+        return {"status": "running", "experiment_id": exp_id, "failed": len(failed)}
+
+    def _recovery_alive(self, exp_id: str) -> bool:
+        job = self._recovery_jobs.get(exp_id)
+        return bool(job and job["status"] == "running")
+
+    def recovery_status(self, exp_id: str) -> dict[str, Any]:
+        job = self._recovery_jobs.get(exp_id)
+        if job is None:
+            raise NotFound(exp_id)
+        return {k: v for k, v in job.items() if k != "cancel_requested"}
+
+    def recovery_cancel(self, exp_id: str) -> dict[str, Any]:
+        job = self._recovery_jobs.get(exp_id)
+        if job is None:
+            raise NotFound(exp_id)
+        job["cancel_requested"] = True
+        return self.recovery_status(exp_id)
+
+    async def _recovery_loop(self, exp_id: str) -> None:
+        """Drive failed runs through retry / replace / pause until nothing actionable remains."""
+        job = self._recovery_jobs[exp_id]
+        exhausted: set[str] = set()
+        replaced: set[str] = set()
+        try:
+            while True:
+                if job["cancel_requested"]:
+                    job["status"] = "cancelled"
+                    return
+                res = self._result(exp_id)
+                spec = res.spec
+                active = [r for r in res.runs if r.status in (RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.CREATED, RunStatus.WAITING_FOR_MEASUREMENTS)]
+                if active:
+                    if any(r.status in (RunStatus.QUEUED, RunStatus.CREATED) for r in active):
+                        self.runner.submit(exp_id)
+                    try:
+                        await self.runner.wait(exp_id)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    continue
+                failed = [r for r in res.runs if r.status == RunStatus.FAILED and r.run_id not in exhausted]
+                if not failed:
+                    job["status"] = "completed"
+                    job["summary"] = self._summary(res)["counts"]
+                    return
+                run = failed[0]
+                cls = failure_class(run.error)
+                action = auto_recovery.decide(cls, run.attempts)
+                if cls == "infrastructure":
+                    job["consecutive_infra"] = job["consecutive_infra"] + 1 if action == "retry" else 0
+                    if job["consecutive_infra"] >= auto_recovery.MAX_CONSECUTIVE_INFRA_FAILURES:
+                        action = "pause"
+                else:
+                    job["consecutive_infra"] = 0
+                if action == "exhausted":
+                    exhausted.add(run.run_id)
+                    job["actions"].append({"run_id": run.run_id, "failure_class": cls, "action": "exhausted", "attempts": run.attempts})
+                    continue
+                if action == "pause":
+                    job["status"] = "paused"
+                    job["error"] = (f"paused at run {run.run_id} ({cls or 'unknown'}): "
+                                    f"{(run.error or '')[:300]} — inspect diagnostics before continuing")
+                    job["summary"] = self._summary(res)["counts"]
+                    return
+                if action == "retry":
+                    self.svc.retry_run(exp_id, run.run_id)
+                    self.runner.submit(exp_id)
+                    job["actions"].append({"run_id": run.run_id, "failure_class": cls, "action": "retry", "attempts": run.attempts})
+                    continue
+                # action == "replace": the failure is a property of the configuration; preserve it and
+                # queue one replacement candidate inside the verified factor ranges.
+                stored = next((r for r in self.repo.list_runs(exp_id) if r.run_id == run.run_id), None)
+                if stored is not None:
+                    stored.metadata = {**stored.metadata, "recovery": "infeasible", "failure_class": cls}
+                    self.repo.save_run(stored)
+                remaining = spec.run_budget - len(res.runs)
+                replacement = None
+                if remaining > 0 and run.run_id not in replaced:
+                    replaced.add(run.run_id)
+                    _name, adapter = self.registry.select(spec)
+                    seed = (spec.random_seed or 0) + len(res.runs) * 7919
+                    for cfg in self.svc.designer.random_extension(spec, res.runs, 8, seed):
+                        try:
+                            await adapter.validate(cfg)
+                        except Exception:  # noqa: BLE001
+                            continue
+                        replacement = cfg
+                        break
+                if replacement is None:
+                    job["actions"].append({"run_id": run.run_id, "failure_class": cls, "action": "infeasible_no_replacement",
+                                           "reason": "run budget exhausted" if remaining <= 0 else "no valid candidate"})
+                    exhausted.add(run.run_id)
+                    continue
+                self.svc.add_runs(exp_id, [replacement], iteration=self._next_iteration(res), source="auto_recovery",
+                                  record_in_plan=False,
+                                  extra_metadata={"recovery_replaces": run.run_id, "failure_class": cls})
+                job["actions"].append({"run_id": run.run_id, "failure_class": cls, "action": "replace",
+                                       "replacement": replacement})
+                self.runner.submit(exp_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.exception("auto recovery failed for %s", exp_id)
+            job["status"] = "failed"
+            job["error"] = f"{type(exc).__name__}: {exc}"
+            job["summary"] = self._summary(self._result(exp_id))["counts"]
+
+    def calibration_status(self, job_id: str) -> dict[str, Any]:
+        job = self._calibration_jobs.get(job_id)
+        if job is None:
+            raise NotFound(job_id)
+        return {k: v for k, v in job.items() if k != "cancel_requested"}
+
+    def calibration_cancel(self, job_id: str) -> dict[str, Any]:
+        job = self._calibration_jobs.get(job_id)
+        if job is None:
+            raise NotFound(job_id)
+        job["cancel_requested"] = True
+        return self.calibration_status(job_id)
 
     # ------------------------------------------------------------------ analysis & optimisation
     def _completed(self, exp_id: str) -> ExperimentResult:

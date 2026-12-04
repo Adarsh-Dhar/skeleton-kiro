@@ -149,7 +149,9 @@ def test_budget_exhausted_stops_and_reports_what_is_missing(make_client):
 
 
 def test_failed_runs_do_not_count_and_are_replaced(make_client):
-    c = make_client(FlakyRunner(fail={18, 19}))  # the first two extra runs fail (start #1 is the baseline preflight)
+    # start #1 is the baseline preflight, #2-5 the pilot configurations, #6-21 the 16 design runs,
+    # so the first two Run-extra runs are starts #22 and #23
+    c = make_client(FlakyRunner(fail={22, 23}))
     create_and_run(c, "rx-f")
     assert c.post("/api/experiments/rx-f/run-extra", json={"batch_size": 4}).status_code == 202
     s = wait_extra(c, "rx-f")

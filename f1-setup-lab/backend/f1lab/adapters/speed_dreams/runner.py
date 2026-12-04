@@ -51,6 +51,12 @@ WARMUP_ATTEMPTS = 5  # roster generation is flaky (~4 of 9 fresh localdirs stay 
                     # an empty roster file blocks regeneration, so it is deleted before each retry
 WARMUP_TIMEOUT_S = 90.0
 
+
+class DriverPreparationError(AdapterError):
+    """The AI-driver roster could not be resolved before the real session; a fresh run directory can help."""
+
+    retryable = True
+
 # Values measured in the captured baseline run (car sc-cavallo-360, track jarama, simplix robot).
 _BASE_LAP_TIMES = (108.884, 104.552, 104.538)
 _BASE_TOP_SPEEDS = (65.1216, 67.0674, 67.085)
@@ -473,11 +479,33 @@ class RealRunner:
             module, idx = str(n["module"]), str(n["idx"])
             if self._template_driver_dir(module, idx) is not None:
                 self._install_driver_tree(localdir, module, idx)
+        # Fail fast: never launch the real session while a required robot driver is unresolved.
+        # The session would exit 0 and leave no result file, which is indistinguishable from a
+        # configuration that cannot complete a lap; a retry with a fresh localdir can succeed.
+        unresolved = [
+            f"{n['module']}[{n['idx']}]"
+            for n in needs
+            if self._roster_name(localdir, str(n["module"]), str(n["idx"])) is None
+        ]
+        if unresolved:
+            raise DriverPreparationError(
+                "Unable to prepare Speed Dreams AI driver roster "
+                f"after {WARMUP_ATTEMPTS} warm-up attempts: " + ", ".join(unresolved)
+            )
         # The roster assigns each robot index a car ("car name"); without pinning it the session
         # drives whatever car the random roster picked, not the experiment's car. Rewrite it.
         if car:
+            mismatched = []
             for n in needs:
-                self._pin_roster_car(localdir, str(n["module"]), str(n["idx"]), car)
+                module, idx = str(n["module"]), str(n["idx"])
+                self._pin_roster_car(localdir, module, idx, car)
+                actual = self._roster_car_name(localdir, module, idx)
+                if actual is not None and actual != car:
+                    mismatched.append(f"{module}[{idx}]={actual!r}")
+            if mismatched:
+                raise DriverPreparationError(
+                    f"Speed Dreams AI driver roster uses car(s) other than '{car}': " + ", ".join(mismatched)
+                )
         # The warm-up launches can rewrite the session config (Speed Dreams drops a driver
         # entry it could not resolve), so re-read it and set every resolved robot name.
         try:
@@ -528,6 +556,19 @@ class RealRunner:
                 el.set("val", car)
                 found = True
         return found
+
+    @staticmethod
+    def _roster_car_name(localdir: Path, module: str, idx: str) -> str | None:
+        """The ``car name`` the session will actually drive for robot ``idx`` (its per-index driver.xml)."""
+        driver = localdir / "drivers" / module / idx / "driver.xml"
+        try:
+            root = ET.parse(driver).getroot()
+        except (OSError, ET.ParseError):
+            return None
+        for el in root.iter("attstr"):
+            if el.get("name") == "car name":
+                return el.get("val")
+        return None
 
     @classmethod
     def _pin_roster_car(cls, localdir: Path, module: str, idx: str, car: str) -> None:

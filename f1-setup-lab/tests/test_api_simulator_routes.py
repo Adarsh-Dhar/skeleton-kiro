@@ -68,15 +68,14 @@ def test_status_unavailable_has_one_reason_empty_lists_and_blocks_speed_dreams(b
 
 
 class _RunsFailRunner(FakeRunner):
-    """Every run fails with exit 3 except the baseline preflight, which must pass for runs to start."""
+    """Every run fails with exit 3 except the preflight (baseline and pilot runs), which must pass for runs to start.
+
+    The exit code is chosen per run directory instead of saved/restored: pilot preflight runs execute
+    concurrently, so a save/restore would race and leak the wrong code into a neighbouring run."""
 
     async def wait(self, handle):
-        if handle.run_dir.name == "baseline":
-            code, self.exit_code = self.exit_code, 0
-            try:
-                return await super().wait(handle)
-            finally:
-                self.exit_code = code
+        name = handle.run_dir.name
+        self.exit_code = 0 if name == "baseline" or name.startswith("pilot-") else 3
         return await super().wait(handle)
 
 
