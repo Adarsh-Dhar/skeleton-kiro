@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from trialforge import (
     AdapterRegistry,
     ExecutionPolicy,
@@ -34,7 +35,8 @@ from trialforge import (
     RunStatus,
 )
 from trialforge.designer import classical as _cl
-from trialforge.persistence.repository import spec_hash
+from trialforge.errors import ValidationError as TFValidationError
+from trialforge.persistence.repository import is_extension_run, spec_hash
 
 from db.config import resolve_db_url, sqlite_file_path
 from db.models.common import APP_F1
@@ -533,6 +535,12 @@ class LabService:
             "iteration": r.metadata.get("sequential_iteration"),
             "source": r.metadata.get("source", "original_design"),
             "extension_id": r.metadata.get("extension_id"),
+            "is_extension": is_extension_run(r.metadata),
+            "quadratic_confirmation": bool(r.metadata.get("quadratic_confirmation")),
+            "predicted_lap_time": r.metadata.get("predicted_lap_time"),
+            "prediction_error": (round(out["lap_time"] - r.metadata["predicted_lap_time"], 4)
+                                 if r.status == RunStatus.COMPLETED and "lap_time" in out
+                                 and r.metadata.get("predicted_lap_time") is not None else None),
             "source_label": source_label,
             "failure_reason": r.error if r.status == RunStatus.FAILED else None,
             "diagnostics_url": f"/api/experiments/{r.experiment_id}/runs/{r.run_id}/diagnostics" if r.status == RunStatus.FAILED else None,
@@ -552,7 +560,7 @@ class LabService:
             "id": spec.experiment_id, "name": spec.name, "hypothesis": spec.hypothesis, "status": res.status.value,
             "created_at": spec.created_at.isoformat(), "design_method": res.plan.method, "run_budget": spec.run_budget,
             "runs_total": len(res.runs), "counts": counts,
-            "extra_runs": sum(r.metadata.get("source") == "run_extra" for r in res.runs), "min_stability": spec.metadata.get("min_stability"),
+            "extra_runs": sum(is_extension_run(r.metadata) for r in res.runs), "min_stability": spec.metadata.get("min_stability"),
             "mode": mode_of(spec),
             "factors": [{"name": f.name, "low": f.lower if f.lower is not None else min(f.values), "high": f.upper if f.upper is not None else max(f.values),
                          "values": f.values, "unit": f.unit,
@@ -655,9 +663,9 @@ class LabService:
             raise Conflict("no completed runs yet: execute the experiment first")
         return res
 
-    async def analyse(self, exp_id: str, alpha: float = 0.05, bootstrap: bool = False) -> dict:
+    async def analyse(self, exp_id: str, alpha: float = 0.05, bootstrap: bool = False, model: str = "auto") -> dict:
         res = self._completed(exp_id)
-        analysis = await asyncio.to_thread(self.svc.analyse, res, alpha=alpha, bootstrap=bootstrap)
+        analysis = await asyncio.to_thread(self.svc.analyse, res, alpha=alpha, bootstrap=bootstrap, model=model)
         fx = narrative.factor_effects(analysis, alpha)
         rec = narrative.recommendation(res, analysis, alpha)
         rows = {r["run_id"]: r for r in self.runs(exp_id)}
@@ -689,7 +697,27 @@ class LabService:
             raise Conflict("wait for the current runs to finish before requesting new ones")
         recs = await self.optimise_suggest(exp_id, count, method)
         iteration = self._next_iteration(res)
-        runs = self.svc.add_runs(exp_id, [r["configuration"] for r in recs], iteration=iteration, source=f"optimizer:{method}")
+        if method == "quadratic":
+            # confirmation runs: validate each candidate with the simulator and tag it with its prediction
+            adapter = self.registry.select(res.spec)[1]
+            runs = []
+            kept = []
+            for rec in recs:
+                try:
+                    await adapter.validate(rec["configuration"])
+                except Exception:  # noqa: BLE001
+                    continue
+                kept.append(rec)
+                runs.extend(self.svc.add_runs(
+                    exp_id, [rec["configuration"]], iteration=iteration, source="optimizer:quadratic",
+                    record_in_plan=False,
+                    extra_metadata={"quadratic_confirmation": True, "predicted_lap_time": rec.get("predicted_value")},
+                ))  # fmt: skip
+            if not runs:
+                raise Conflict("every quadratic recommendation failed simulator validation")
+            recs = kept
+        else:
+            runs = self.svc.add_runs(exp_id, [r["configuration"] for r in recs], iteration=iteration, source=f"optimizer:{method}")
         self._register_adapter(res.spec)
         self.runner.submit(exp_id)
         return {"iteration": iteration, "added_runs": [r.run_id for r in runs], "recommendations": recs}
@@ -700,10 +728,20 @@ class LabService:
         """Next sequential iteration number across optimiser and Run-extra additions."""
         return max((r.metadata.get("sequential_iteration") or 0 for r in res.runs), default=0) + 1
 
-    async def _extra_assess(self, res: ExperimentResult, required_df: int | None) -> dict:
+    async def _extra_assess(self, res: ExperimentResult, required_df: int | None, target_model: str = "pairwise",
+                            require_pure_error: bool = True) -> dict:
+        k = len(res.spec.treatment_factors)
+        if target_model == "quadratic":
+            try:
+                analysis = await asyncio.to_thread(self.svc.analysis_engine.analyse, res, model="quadratic")
+            except TFValidationError:
+                # under-designed: fall back to auto so the assessment can report what is missing
+                analysis = await asyncio.to_thread(self.svc.analysis_engine.analyse, res, model="auto")
+            fx = narrative.factor_effects(analysis, 0.05)
+            return sufficiency.assess_quadratic(fx["model_info"], fx["diagnostics"], k, require_pure_error=require_pure_error)
         analysis = await asyncio.to_thread(self.svc.analysis_engine.analyse, res)
         fx = narrative.factor_effects(analysis, 0.05)
-        return sufficiency.assess(fx["model_info"], fx["diagnostics"], len(res.spec.treatment_factors), required_df)
+        return sufficiency.assess(fx["model_info"], fx["diagnostics"], k, required_df)
 
     def _fingerprint(self, exp_id: str) -> dict[str, str]:
         return {"spec": spec_hash(self.repo.get_spec(exp_id)), "plan": self.repo.plan_hash(exp_id),
@@ -715,9 +753,93 @@ class LabService:
 
     def _launch_extra(self, exp_id: str, ext_id: str) -> None:
         self._extra_cancel.discard(ext_id)
-        self._extra_tasks[exp_id] = asyncio.create_task(self._run_extra_loop(exp_id, ext_id))
+        job = next((j for j in self.repo.list_extensions(exp_id) if j["extension_id"] == ext_id), {})
+        loop = self._run_surface_loop if job.get("target_model") == "quadratic" else self._run_extra_loop
+        self._extra_tasks[exp_id] = asyncio.create_task(loop(exp_id, ext_id))
 
-    async def run_extra_start(self, exp_id: str, min_residual_df: int | None = None, batch_size: int = 4, seed: int | None = None) -> dict:
+    def _environment_fingerprint(self, spec: ExperimentSpec) -> dict[str, Any]:
+        """Simulator/car/track/session settings a response-surface job depends on; a change invalidates it."""
+        md = spec.metadata
+        return {"car": md.get("car"), "track": md.get("track"), "ai_driver": md.get("ai_driver"),
+                "session_type": md.get("session_type"), "laps": md.get("laps"),
+                "simulator_version": getattr(self.simulator_status, "version", None)}  # fmt: skip
+
+    async def response_surface_start(self, exp_id: str, batch_size: int = 4, seed: int | None = None,
+                                     center_replicates: int = 6) -> dict:
+        """Start a quadratic (curvature) augmentation: thin wrapper over ``run_extra_start``."""
+        return await self.run_extra_start(exp_id, batch_size=batch_size, seed=seed,
+                                          target_model="quadratic", center_replicates=center_replicates)
+
+    async def _surface_start(self, exp_id: str, batch_size: int, seed: int | None, center_replicates: int) -> dict:
+        res = self._completed(exp_id)
+        if self._extra_alive(exp_id):
+            raise Conflict("an augmentation job is already active for this experiment")
+        for stale in self.repo.list_extensions(exp_id):
+            if stale["status"] == "running":
+                self.repo.update_extension(stale["extension_id"], "failed", error="controller not running")
+        if any(r.status in (RunStatus.CREATED, RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.WAITING_FOR_MEASUREMENTS) for r in res.runs):
+            raise Conflict("wait for the current runs to finish before running extra setups")
+        spec = res.spec
+        tf = spec.treatment_factors
+        if spec.block_factors or not tf or any(f.factor_type != "continuous" for f in tf):
+            raise Conflict("curvature analysis requires continuous treatment factors and no block factors")
+        remaining = spec.run_budget - len(res.runs)  # failed runs consume budget too
+        a = await self._extra_assess(res, None, "quadratic")
+        if a["sufficient"]:
+            raise Conflict("the experiment already supports the quadratic model")
+        needed = max(a["runs_needed"], 1)
+        reserve = max(2, needed // 4)
+        if remaining < needed + reserve:
+            raise Conflict(f"run budget cannot cover the plan: {remaining} slot(s) left (failed runs count), "
+                           f"{needed} needed plus a reserve of {reserve} for failures")
+        self.require_simulator_available()
+        self._register_adapter(spec)
+        seed = seed if seed is not None else random.SystemRandom().randrange(2**31)
+        count = min(needed + reserve, remaining)
+        try:
+            points = await asyncio.to_thread(
+                self.svc.designer.response_surface_augmentation, spec, res.runs, count, seed, center_replicates)
+        except Exception as exc:
+            raise Conflict(f"could not build a curvature augmentation plan: {exc}") from exc
+        # simulator validation of every planned point before any run is created
+        adapter = self.registry.select(spec)[1]
+        valid_points = []
+        for pt in points:
+            try:
+                await adapter.validate(pt["configuration"])
+            except Exception:  # noqa: BLE001
+                continue
+            valid_points.append(pt)
+        if len(valid_points) < needed:
+            raise Conflict(f"only {len(valid_points)} of {len(points)} planned setups passed the simulator's range validation")
+        # the combined model matrix must be full rank and well conditioned
+        from trialforge.analysis.design_matrix import quadratic_columns
+        X, _ = quadratic_columns(spec, [r.configuration for r in res.runs] + [p["configuration"] for p in valid_points])
+        rank = int(np.linalg.matrix_rank(X, tol=1e-9)) if X.size else 0
+        cond = float(np.linalg.cond(X)) if X.size else np.inf
+        if rank < X.shape[1] or not np.isfinite(cond) or cond > 30.0:
+            raise Conflict(f"the augmented design is not estimable (rank {rank}/{X.shape[1]}, condition {cond:.1f})")
+        ext_id = uuid.uuid4().hex[:12]
+        self.repo.create_extension(exp_id, ext_id, {
+            "target_model": "quadratic", "required_residual_df": None, "target_observations": a["target_observations"],
+            "batch_size": batch_size, "initial_observations": a["valid_observations"], "random_seed": seed, "batches": 0,
+            "run_ids": [], "base": self._fingerprint(exp_id), "environment": self._environment_fingerprint(spec),
+            "planned_configurations": [{"configuration": p["configuration"], "augmentation_type": p["augmentation_type"],
+                                        "centre": p["centre"]} for p in valid_points],
+            "next_index": 0, "needed_observations": a["target_observations"], "require_pure_error": True,
+            "assessment": a, "error": None,
+        })  # fmt: skip
+        self._launch_extra(exp_id, ext_id)
+        return {"status": "running", "extension_id": ext_id, "current_observations": a["valid_observations"],
+                "target_observations": a["target_observations"], "planned_runs": len(valid_points),
+                "remaining_budget": remaining, "batch_size": batch_size, "random_seed": seed,
+                "augmentation_type": "response_surface"}  # fmt: skip
+
+    async def run_extra_start(self, exp_id: str, min_residual_df: int | None = None, batch_size: int = 4,
+                              seed: int | None = None, target_model: str = "pairwise",
+                              center_replicates: int = 6) -> dict:
+        if target_model == "quadratic":
+            return await self._surface_start(exp_id, batch_size, seed, center_replicates)
         res = self._completed(exp_id)
         if self._extra_alive(exp_id):
             raise Conflict("a Run extra job is already active for this experiment")
@@ -750,10 +872,86 @@ class LabService:
         try:
             res = self._result(exp_id)
             if any(r.status == RunStatus.COMPLETED for r in res.runs):
-                await asyncio.to_thread(self.svc.analyse, res)  # appends a new analysis version; earlier ones are kept
+                job = next((j for j in self.repo.list_extensions(exp_id) if j["extension_id"] == ext_id), {})
+                model = "quadratic" if job.get("target_model") == "quadratic" else "auto"
+                await asyncio.to_thread(self.svc.analyse, res, model=model)  # appends a new analysis version
         except Exception:  # noqa: BLE001
             log.exception("final analysis after Run extra failed")
         self.repo.update_extension(ext_id, status, **kw)
+
+    @staticmethod
+    def _centre_runs_deterministic(res: ExperimentResult) -> bool | None:
+        """True when the completed centre replicates all report the same lap time (deterministic simulator)."""
+        vals = []
+        for r in res.runs:
+            if r.status == RunStatus.COMPLETED and (r.metadata or {}).get("augmentation_type") == "center_replicate":
+                o = narrative.run_outcomes(r)
+                if "lap_time" in o:
+                    vals.append(o["lap_time"])
+        if len(vals) < 2:
+            return None
+        return max(vals) - min(vals) <= 1e-12
+
+    async def _run_surface_loop(self, exp_id: str, ext_id: str) -> None:
+        """Quadratic augmentation: execute the persisted plan in batches until the model is sufficient."""
+        try:
+            while True:
+                job = next(j for j in self.repo.list_extensions(exp_id) if j["extension_id"] == ext_id)
+                if self.runner.is_running(exp_id):
+                    try:
+                        await self.runner.wait(exp_id)
+                    except Exception:  # noqa: BLE001
+                        pass
+                if ext_id in self._extra_cancel:
+                    return await self._extra_finish(exp_id, ext_id, "cancelled")
+                res = self._result(exp_id)
+                if any(r.status in (RunStatus.QUEUED, RunStatus.CREATED) for r in res.runs):
+                    self.runner.submit(exp_id)
+                    continue
+                if self._fingerprint(exp_id) != job["base"]:
+                    return await self._extra_finish(exp_id, ext_id, "integrity_error",
+                                                    error="original experiment data changed during curvature analysis")
+                spec = res.spec
+                if self._environment_fingerprint(spec) != job.get("environment"):
+                    return await self._extra_finish(exp_id, ext_id, "environment_changed",
+                                                    error="simulator or session settings changed since the plan was made")
+                plan = list(job.get("planned_configurations") or [])
+                next_index = int(job.get("next_index", 0))
+                # deterministic simulator: zero centre variance -> LOF not estimable, drop remaining replicates
+                det = self._centre_runs_deterministic(res)
+                if det is True and job.get("require_pure_error", True):
+                    plan = [p for i, p in enumerate(plan) if i < next_index or p.get("augmentation_type") != "center_replicate"]
+                    job = {**job, "planned_configurations": plan, "require_pure_error": False}
+                    self.repo.update_extension(ext_id, planned_configurations=plan, require_pure_error=False)
+                a = await self._extra_assess(res, None, "quadratic", require_pure_error=job.get("require_pure_error", True))
+                self.repo.update_extension(ext_id, assessment=a)
+                if a["sufficient"]:
+                    return await self._extra_finish(exp_id, ext_id, "completed")
+                remaining = spec.run_budget - len(res.runs)
+                if remaining <= 0:
+                    return await self._extra_finish(exp_id, ext_id, "budget_exhausted")
+                take = plan[next_index:next_index + int(job.get("batch_size", 4))]
+                if not take:
+                    return await self._extra_finish(exp_id, ext_id, "budget_exhausted",
+                                                    error="augmentation plan exhausted before the model became estimable")
+                iteration = self._next_iteration(res)
+                new_runs = self.svc.add_runs(
+                    exp_id, [pt["configuration"] for pt in take], iteration=iteration,
+                    source="response_surface_augmentation", record_in_plan=False,
+                    extra_metadata=[{"extension_id": ext_id, "augmentation_type": pt["augmentation_type"],
+                                     "centre": pt["centre"], "planned_index": next_index + i,
+                                     "extension_seed": job["random_seed"]} for i, pt in enumerate(take)],
+                )
+                self.repo.update_extension(ext_id, next_index=next_index + len(take),
+                                           run_ids=job["run_ids"] + [r.run_id for r in new_runs])
+                self._register_adapter(spec)
+                self.runner.submit(exp_id)
+                await self.runner.wait(exp_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Curvature analysis failed for %s", exp_id)
+            self.repo.update_extension(ext_id, "failed", error=str(exc))
 
     async def _run_extra_loop(self, exp_id: str, ext_id: str) -> None:
         try:
@@ -808,23 +1006,30 @@ class LabService:
             log.exception("Run extra failed for %s", exp_id)
             self.repo.update_extension(ext_id, "failed", error=str(exc))
 
-    async def run_extra_status(self, exp_id: str) -> dict:
+    async def run_extra_status(self, exp_id: str, target_model: str | None = None) -> dict:
         res = self._result(exp_id)
         jobs = self.repo.list_extensions(exp_id)
+        if target_model is not None:
+            jobs = [j for j in jobs if j.get("target_model", "pairwise") == target_model]
         job = jobs[-1] if jobs else None
         runs = res.runs
-        extra = [r for r in runs if r.metadata.get("source") == "run_extra" and (job is None or r.metadata.get("extension_id") == job["extension_id"])]
+        extra = [r for r in runs if is_extension_run(r.metadata) and (job is None or r.metadata.get("extension_id") == job["extension_id"])]
         k = len(res.spec.treatment_factors)
+        tm = (job or {}).get("target_model") or target_model or "pairwise"
         a = (job or {}).get("assessment") if job and job["status"] == "running" else None
         if a is None and any(r.status == RunStatus.COMPLETED for r in runs):
-            a = await self._extra_assess(res, (job or {}).get("required_residual_df"))
-        a = a or sufficiency.assess(None, None, k, (job or {}).get("required_residual_df"))
+            a = await self._extra_assess(res, (job or {}).get("required_residual_df"), tm,
+                                         require_pure_error=(job or {}).get("require_pure_error", True))
+        if a is None:
+            a = (sufficiency.assess_quadratic(None, None, k) if tm == "quadratic"
+                 else sufficiency.assess(None, None, k, (job or {}).get("required_residual_df")))
         valid = sum(r.status == RunStatus.COMPLETED for r in runs)
         remaining = res.spec.run_budget - len(runs)
         busy = any(r.status in (RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.WAITING_FOR_MEASUREMENTS) for r in runs)
         status = job["status"] if job else "idle"
         return {
             "status": status, "extension_id": job["extension_id"] if job else None, "error": (job or {}).get("error"),
+            "target_model": tm,
             "target_observations": a["target_observations"], "model_parameters": a["model_parameters"],
             "required_residual_df": a["required_residual_df"], "valid_observations": valid,
             "initial_observations": (job or {}).get("initial_observations", valid),
@@ -860,9 +1065,58 @@ class LabService:
         return narrative.recommendation(res, analysis)
 
     # ------------------------------------------------------------------ reports
+    @staticmethod
+    def _quadratic_section(res: ExperimentResult, analysis) -> dict | None:
+        """Stationary point, curvature diagnostics and confirmation-run errors for a quadratic analysis."""
+        reg = next((r for r in analysis.regression if any(t.endswith("^2") for t in r.terms)), None)
+        if reg is None:
+            return None
+        tf = [f for f in res.spec.treatment_factors if f.factor_type == "continuous"]
+        coef = {c.term: c.estimate for c in reg.coefficients}
+        k = len(tf)
+        b = np.array([coef.get(f.name, 0.0) for f in tf])
+        B = np.zeros((k, k))
+        for i, f in enumerate(tf):
+            B[i, i] = coef.get(f"{f.name}^2", 0.0)
+        for i, a in enumerate(tf):
+            for j, c in enumerate(tf):
+                if j > i:
+                    B[i, j] = B[j, i] = coef.get(f"{a.name}:{c.name}", coef.get(f"{c.name}:{a.name}", 0.0)) / 2.0
+        stationary, classification = None, "not_applicable"
+        if k and np.all(np.abs(np.linalg.eigvalsh(B)) > 1e-12):
+            try:
+                xs = np.linalg.solve(2.0 * B, -b)
+                if np.all(np.abs(xs) <= 1.0 + 1e-9):
+                    xs = np.clip(xs, -1.0, 1.0)
+                    ev = np.linalg.eigvalsh(B)
+                    classification = "minimum" if ev.min() > 1e-9 else ("maximum" if ev.max() < -1e-9 else "saddle")
+                    stationary = {"coded": {f.name: float(xs[i]) for i, f in enumerate(tf)},
+                                  "real": {f.name: float(f.decode(float(xs[i]))) for i, f in enumerate(tf)},
+                                  "classification": classification, "inside_bounds": True}
+                else:
+                    stationary = {"coded": {f.name: float(np.clip(xs[i], -1, 1)) for i, f in enumerate(tf)},
+                                  "real": {f.name: float(f.decode(float(np.clip(xs[i], -1, 1)))) for i, f in enumerate(tf)},
+                                  "classification": "outside_bounds", "inside_bounds": False}
+            except np.linalg.LinAlgError:
+                pass
+        mi = reg.diagnostics.get("model_info") or {}
+        confirmations = []
+        for r in res.runs:
+            if r.status == RunStatus.COMPLETED and r.metadata.get("predicted_lap_time") is not None:
+                o = narrative.run_outcomes(r)
+                if "lap_time" in o:
+                    confirmations.append({"run_id": r.run_id, "predicted": r.metadata["predicted_lap_time"],
+                                          "measured": o["lap_time"], "error": o["lap_time"] - r.metadata["predicted_lap_time"]})
+        return {"metric": reg.metric, "stationary_point": stationary, "model_info": mi,
+                "diagnostics": {k2: reg.diagnostics.get(k2) for k2 in ("r_squared", "adjusted_r_squared", "condition_number", "residual_df")},
+                "confirmations": confirmations}  # fmt: skip
+
     async def report(self, exp_id: str) -> dict:
         res = self._completed(exp_id)
-        analysis = await asyncio.to_thread(self.svc.analyse, res)
+        # reports reuse the model of the latest analysis version; they never silently revert to "auto"
+        analyses = self.repo.list_analyses(exp_id)
+        model = getattr(analyses[-1], "analysis_model", "auto") if analyses else "auto"
+        analysis = await asyncio.to_thread(self.svc.analyse, res, model=model or "auto")
         report = await asyncio.to_thread(self.svc.report, res, analysis)
         rec = narrative.recommendation(res, analysis)
         report_json = report.model_dump(mode="json")
@@ -875,6 +1129,8 @@ class LabService:
             "synthetic_notice": notice_for(mode_of(res.spec)),
             "notice": notice_for(mode_of(res.spec)),
             "source_label": self._provenance(res),
+            "analysis_model": analysis.analysis_model,
+            "quadratic": self._quadratic_section(res, analysis),
         }
 
     async def report_html(self, exp_id: str) -> str:
@@ -882,7 +1138,7 @@ class LabService:
         res = self._result(exp_id)
         runs = self.runs(exp_id)
         design = self.design_view(res)
-        return report_html.render(res.spec.name, res.spec.hypothesis, data["recommendation"], design, runs, data["effects"], data["report"], mode_of(res.spec))
+        return report_html.render(res.spec.name, res.spec.hypothesis, data["recommendation"], design, runs, data["effects"], data["report"], mode_of(res.spec), quad=data.get("quadratic"))
 
     def csv_export(self, exp_id: str, kind: str) -> str:
         res = self._result(exp_id)

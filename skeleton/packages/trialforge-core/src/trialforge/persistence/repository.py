@@ -52,6 +52,16 @@ from trialforge.models.core import (
 
 SCHEMA_VERSION = 3
 
+# Run ``metadata['source']`` values that mark an append-only extension run (never part of the
+# original design). Any run carrying ``extension_id`` also counts, whatever its source.
+EXTENSION_SOURCES = frozenset({"run_extra", "response_surface_augmentation"})
+
+
+def is_extension_run(metadata: dict[str, Any] | None) -> bool:
+    """True when a run is an append-only extension addition (Run extra or response-surface augmentation)."""
+    md = metadata or {}
+    return md.get("source") in EXTENSION_SOURCES or bool(md.get("extension_id"))
+
 
 def _now() -> datetime:
     return datetime.now(UTC)
@@ -559,7 +569,7 @@ class SQLiteExperimentRepository:
         """Hash of every run that is not a run-extra addition: id, configuration, status and raw measurements."""
         rows = []
         for r in self.list_runs(experiment_id):
-            if (r.metadata or {}).get("source") == "run_extra":
+            if is_extension_run(r.metadata):
                 continue
             rows.append({"id": r.run_id, "cfg": r.configuration, "status": r.status.value,
                          "m": [m.model_dump(mode="json") for m in r.measurements]})

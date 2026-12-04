@@ -702,6 +702,7 @@ class AnalysisResult(TFModel):
     factor_effects_by_metric: dict[str, dict[str, dict[str, float]]] = Field(default_factory=dict)
     main_effects: list[EffectEstimate] = Field(default_factory=list)
     parameters: dict[str, Any] = Field(default_factory=dict)
+    analysis_model: str = "auto"  # requested model: auto|linear|pairwise|quadratic
 
 
 # ----------------------------------------------------------- optimisation

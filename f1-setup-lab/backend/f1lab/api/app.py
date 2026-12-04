@@ -35,6 +35,7 @@ from f1lab.api.schemas import (
     AnalysisRequest,
     ExperimentRequest,
     OptimiseRequest,
+    ResponseSurfaceRequest,
     RunExtraRequest,
 )
 from f1lab.provenance import NOTICES, SD_FACTOR_LABELS, SPEED_DREAMS_NOTICE
@@ -232,7 +233,7 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
     @app.post("/api/experiments/{exp_id}/analysis")
     async def analysis(exp_id: str, req: AnalysisRequest | None = None):
         req = req or AnalysisRequest()
-        return await lab.analyse(exp_id, req.alpha, req.bootstrap)
+        return await lab.analyse(exp_id, req.alpha, req.bootstrap, req.model)
 
     @app.get("/api/experiments/{exp_id}/recommendation")
     async def recommendation(exp_id: str):
@@ -259,6 +260,19 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
 
     @app.post("/api/experiments/{exp_id}/run-extra/cancel")
     async def run_extra_cancel(exp_id: str):
+        return await lab.run_extra_cancel(exp_id)
+
+    @app.post("/api/experiments/{exp_id}/response-surface", status_code=202)
+    async def response_surface(exp_id: str, req: ResponseSurfaceRequest | None = None):
+        req = req or ResponseSurfaceRequest()
+        return await lab.response_surface_start(exp_id, req.batch_size, req.seed, req.center_replicates)
+
+    @app.get("/api/experiments/{exp_id}/response-surface/status")
+    async def response_surface_status(exp_id: str):
+        return await lab.run_extra_status(exp_id, "quadratic")
+
+    @app.post("/api/experiments/{exp_id}/response-surface/cancel")
+    async def response_surface_cancel(exp_id: str):
         return await lab.run_extra_cancel(exp_id)
 
     @app.get("/api/experiments/{exp_id}/optimise/history")

@@ -59,6 +59,7 @@ def factor_effects(analysis: AnalysisResult, alpha: float, metric: str = "lap_ti
         "adjusted_r_squared": reg.adjusted_r_squared if reg else None,
         "residual_df": reg.residual_df if reg else None,
         "regression_warnings": reg.warnings if reg else [],
+        "coefficients": ({c.term: c.estimate for c in reg.coefficients} if reg else {}),
         "diagnostics": {k: v for k, v in (reg.diagnostics.items() if reg else []) if k != "residuals"},
         "significant_factors": [e["term"] for e in effects if e["significant"]],
     }

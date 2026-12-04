@@ -110,7 +110,7 @@ class _Encoder:
 class Optimizer:
     """Generate the next configurations to run."""
 
-    METHODS = {"grid", "random", "sequential", "bayesian", "heuristic", "optuna"}
+    METHODS = {"grid", "random", "sequential", "bayesian", "heuristic", "optuna", "quadratic"}
 
     def __init__(self, *, plugins: PluginRegistry | None = None, n_candidates: int = 2000) -> None:
         self.plugins = plugins or DEFAULT_PLUGINS
@@ -171,6 +171,8 @@ class Optimizer:
             recs = self._heuristic(spec, obs, candidates(self.n_candidates), count, rejected)
         elif method == "optuna":
             recs = self._optuna(spec, result, obs, count, seed, seen, rejected)
+        elif method == "quadratic":
+            recs = self._quadratic(spec, result, count, seed, seen, rejected)
         else:
             recs = self._bayesian(spec, obs, candidates(self.n_candidates), count, seed, rejected)
         for r in recs:
@@ -551,6 +553,95 @@ class Optimizer:
         return chosen
 
     # -------------------------------------------------------------- optuna
+    # --------------------------------------------------- quadratic response surface
+    def _quadratic(self, spec, result, count, seed, seen, rejected) -> list[Recommendation]:
+        """Optimise the fitted quadratic response surface: stationary point + multi-start SLSQP in coded space."""
+        from scipy.optimize import minimize
+
+        from trialforge.analysis.engine import AnalysisEngine
+        from trialforge.designer.engine import ExperimentDesigner
+        from trialforge.errors import OptimizationError, ValidationError
+
+        tf = [f for f in spec.treatment_factors if f.factor_type == "continuous"]
+        if not tf or len(tf) != len(spec.treatment_factors):
+            raise OptimizationError("quadratic optimisation requires continuous treatment factors")
+        if len(spec.objectives) != 1 or spec.objectives[0].direction == "target":
+            raise OptimizationError("quadratic optimisation supports a single minimize/maximize objective")
+        try:
+            analysis = AnalysisEngine(plugins=self.plugins).analyse(result, model="quadratic")
+        except ValidationError as exc:
+            raise OptimizationError(f"quadratic model is not estimable: {exc}") from exc
+        obj = spec.objectives[0]
+        reg = next((r for r in analysis.regression if r.metric == obj.metric), None)
+        if reg is None or not any(t.endswith("^2") for t in reg.terms):
+            raise OptimizationError("no quadratic regression model available; run a quadratic analysis first")
+        k = len(tf)
+        idx = {f.name: i for i, f in enumerate(tf)}
+        coef = {c.term: c.estimate for c in reg.coefficients}
+        sign = -1.0 if obj.direction == "maximize" else 1.0  # work on g = sign*y, always minimised
+        b = np.array([sign * coef.get(f.name, 0.0) for f in tf])
+        B = np.zeros((k, k))
+        for i, f in enumerate(tf):
+            B[i, i] = sign * coef.get(f"{f.name}^2", 0.0)
+        for i, a in enumerate(tf):
+            for j, c in enumerate(tf):
+                if j <= i:
+                    continue
+                gamma = coef.get(f"{a.name}:{c.name}", coef.get(f"{c.name}:{a.name}", 0.0))
+                B[i, j] = B[j, i] = sign * gamma / 2.0
+        intercept = sign * coef.get("Intercept", 0.0)
+
+        def g(x: np.ndarray) -> float:
+            return float(intercept + b @ x + x @ B @ x)
+
+        # stationary point and its classification (Hessian = 2B of g)
+        stationary, kind = None, "none"
+        try:
+            xs = np.linalg.solve(2.0 * B, -b)
+            if np.all(np.abs(xs) <= 1.0 + 1e-9):
+                stationary = np.clip(xs, -1.0, 1.0)
+                ev = np.linalg.eigvalsh(B)
+                kind = "minimum" if ev.min() > 1e-9 else ("maximum" if ev.max() < -1e-9 else "saddle")
+        except np.linalg.LinAlgError:
+            pass
+        rng = np.random.default_rng(seed)
+        starts = [np.zeros(k)] + [rng.uniform(-1, 1, k) for _ in range(24)]
+        if stationary is not None:
+            starts.insert(0, stationary)
+        designer = ExperimentDesigner()
+        optima: list[tuple[float, np.ndarray]] = []
+        for x0 in starts:
+            res_opt = minimize(g, x0, method="SLSQP", bounds=[(-1.0, 1.0)] * k,
+                               options={"maxiter": 300, "ftol": 1e-10})
+            if res_opt.success or np.all(np.isfinite(res_opt.x)):
+                x = np.clip(res_opt.x, -1.0, 1.0)
+                if all(np.linalg.norm(x - o[1]) > 1e-4 for o in optima):
+                    optima.append((float(g(x)), x))
+        optima.sort(key=lambda t: t[0])
+        recs = []
+        for val, x in optima:
+            if len(recs) >= count:
+                break
+            cfg = designer._fill_other(spec, {f.name: float(f.decode(float(x[i]))) for i, f in enumerate(tf)})
+            if self._key(cfg) in seen or not all(f.accepts(cfg[f.name]) for f in spec.factors):
+                continue
+            ev = evaluate_constraints(spec, cfg, None, kinds=("input",), plugins=self.plugins)
+            if not is_feasible(ev):
+                if len(rejected) < 20:
+                    rejected.append({"configuration": cfg, "reasons": [
+                        f"input constraint violated: {e['constraint']}" for e in ev if e["status"] != "satisfied"]})
+                continue
+            seen.add(self._key(cfg))
+            predicted = float(g(x) / sign)  # back to the raw metric scale
+            rationale = (f"Quadratic response surface ({kind} stationary point"
+                         f"{', inside bounds' if stationary is not None else ''}); SLSQP optimum in coded space, predicted {obj.metric} {predicted:.4g}.")
+            recs.append(self._rec(
+                spec, cfg, "quadratic", rationale, rejected,
+                predicted_value=predicted, prediction_kind="model_prediction",
+                uncertainty="Prediction from the fitted quadratic regression (coded factors); confirmation run required.",
+            ))
+        return recs
+
     def _optuna(self, spec, result, obs, count, seed, seen, rejected) -> list[Recommendation]:
         try:
             import optuna

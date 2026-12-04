@@ -591,7 +591,7 @@ class ExperimentService:
         iteration: int = 1,
         source: str = "optimizer",
         record_in_plan: bool = True,
-        extra_metadata: dict[str, Any] | None = None,
+        extra_metadata: dict[str, Any] | list[dict[str, Any] | None] | None = None,
     ) -> list[Run]:
         """Append sequential runs (validated, budget-checked, persisted as QUEUED).
 

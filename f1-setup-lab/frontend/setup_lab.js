@@ -240,6 +240,7 @@ async function viewNew() {
 
 /* ------------------------------------------------------------------ design */
 let srcFilter = 'all';  // shared run-source filter for the design setups table and the run monitor
+const isExtRun = (r) => r.is_extension || r.source === 'run_extra' || r.source === 'response_surface_augmentation';
 const codedChip = (v) => (v === undefined || v === null ? '' : `<span class="coded ${v < -0.01 ? 'm1' : v > 0.01 ? 'p1' : 'z'}">${v > 0 ? '+' : ''}${fmt(v, Math.abs(v) % 1 ? 2 : 0)}</span>`);
 async function viewDesign(id) {
   const d = await api('GET', `/api/experiments/${id}`);
@@ -254,7 +255,7 @@ async function viewDesign(id) {
     ${g.defining_relation?.length ? `<div class="note info">Main effects are aliased with higher-order interactions; two-factor interactions are aliased in pairs (see the alias table).</div>` : ''}
     ${(g.limitations || []).map((l) => `<div class="note">${esc(l.replace('see alias_structure', 'see the alias table'))}</div>`).join('')}
     <div class="grid g21"><div class="panel"><h2>Generated setups (run order is randomised)</h2><div id="setups-scroll" style="overflow:auto"><table><thead><tr><th>#</th>${names.map((n) => `<th>${esc(flabel(d, n))}</th>`).join('')}<th>Replicate</th><th>Point</th></tr></thead><tbody>
-      ${d.runs.filter((r) => srcFilter === 'all' || (srcFilter === 'extra' ? r.source === 'run_extra' : r.source !== 'run_extra')).map((r) => `<tr><td class="mono">${r.order + 1}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)} ${codedChip(r.coded[n])}</td>`).join('')}<td class="mono">${r.replicate + 1}</td><td class="dim">${esc(r.point_kind || (r.iteration ? 'optimiser ' + r.iteration : 'design'))}</td></tr>`).join('')}</tbody></table></div></div>
+      ${d.runs.filter((r) => srcFilter === 'all' || (srcFilter === 'extra' ? isExtRun(r) : !isExtRun(r))).map((r) => `<tr><td class="mono">${r.order + 1}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)} ${codedChip(r.coded[n])}</td>`).join('')}<td class="mono">${r.replicate + 1}</td><td class="dim">${esc(r.point_kind || (r.iteration ? 'optimiser ' + r.iteration : 'design'))}</td></tr>`).join('')}</tbody></table></div></div>
     <div id="design-side"><div class="panel"><h2>Design details</h2><table><tbody><tr><td class="dim">Randomisation</td><td>${esc(g.randomization || '')}</td></tr><tr><td class="dim">Control setup</td><td class="mono">${names.map((n) => esc(n) + '=' + fmt(g.control[n], 2)).join('<br>')}</td></tr>
       <tr><td class="dim">Constraint</td><td>${d.min_stability != null ? `stability &ge; ${esc(d.min_stability)}` : 'none (runs report lap time and top speed only)'}</td></tr><tr><td class="dim">Budget</td><td>${d.run_budget} runs</td></tr></tbody></table>
       <p class="hint">Coded levels: <span class="coded m1">-1</span> low end of range, <span class="coded p1">+1</span> high end, <span class="coded z">0</span> centre.</p></div>
@@ -296,7 +297,8 @@ function runCharts(d) {
     <div class="panel"><h2>${esc(secondLabel(d))} vs lap time</h2>${Charts.scatter({ points: sc, lines: hasConstraint ? [{ h: d.min_stability, label: `min ${d.min_stability}` }] : [], shade: hasConstraint ? { y0: 0, y1: d.min_stability } : null, ymin: sc.length && d.mode !== 'speed_dreams' ? Math.min(...sc.map((p) => p.y), d.min_stability - 3) : undefined, xLabel: 'mean lap (s)', yLabel: secondShort(d).toLowerCase(), label: `${sm} vs lap time` })}
     <div class="legend"><span>${d.mode === 'speed_dreams' ? 'Top speed is reported, not a stability score' : 'shaded area = infeasible region'}</span></div></div></div>`;
 }
-const sourceChip = (r) => r.source === 'run_extra' ? `<span class="chip model" title="random augmentation, extension ${esc(r.extension_id || '')}">extra ${r.iteration || ''}</span>`
+const sourceChip = (r) => r.source === 'response_surface_augmentation' ? `<span class="chip heur" title="curvature augmentation, extension ${esc(r.extension_id || '')}">curv ${r.iteration || ''}</span>`
+  : r.source === 'run_extra' ? `<span class="chip model" title="random augmentation, extension ${esc(r.extension_id || '')}">extra ${r.iteration || ''}</span>`
   : r.iteration ? `<span class="chip model">opt ${r.iteration}</span>` : '<span class="dim">original</span>';
 async function viewRuns(id) {
   view().innerHTML = '<div id="runs-root"></div>';
@@ -310,7 +312,7 @@ async function viewRuns(id) {
     root.innerHTML = expHeader(d, 'runs') + `<div class="kpis"><div class="kpi"><b>${c.completed}</b><span>completed</span></div><div class="kpi"><b>${c.running}</b><span>running</span></div><div class="kpi"><b>${c.queued}</b><span>queued</span></div>
       <div class="kpi ${c.failed ? 'bad' : ''}"><b>${c.failed}</b><span>failed</span></div><div class="kpi good"><b>${d.best ? fmt(d.best.lap_time, 3) : '&mdash;'}</b><span>best feasible lap (s)</span></div></div>
       <div class="row" style="margin-bottom:12px"><button class="btn primary" id="run" ${c.queued && !c.running ? '' : 'disabled'}>Run queued</button><button class="btn" id="cancel" ${c.queued || c.running ? '' : 'disabled'}>Cancel</button>
-      <button class="btn" id="retry" ${c.failed ? '' : 'disabled'}>Retry ${c.failed} failed</button><span class="spacer"></span><label class="dim" for="srcf">Show</label> <select id="srcf" style="width:auto"><option value="all" ${srcFilter === 'all' ? 'selected' : ''}>all runs</option><option value="original" ${srcFilter === 'original' ? 'selected' : ''}>original design + optimiser</option><option value="extra" ${srcFilter === 'extra' ? 'selected' : ''}>Run extra only (${d.extra_runs || 0})</option></select> <a class="btn" href="/api/experiments/${esc(id)}/export/runs.csv">Export runs CSV</a></div>
+      <button class="btn" id="retry" ${c.failed ? '' : 'disabled'}>Retry ${c.failed} failed</button><span class="spacer"></span><label class="dim" for="srcf">Show</label> <select id="srcf" style="width:auto"><option value="all" ${srcFilter === 'all' ? 'selected' : ''}>all runs</option><option value="original" ${srcFilter === 'original' ? 'selected' : ''}>original design + optimiser</option><option value="extra" ${srcFilter === 'extra' ? 'selected' : ''}>Augmentation runs only (${d.extra_runs || 0})</option></select> <a class="btn" href="/api/experiments/${esc(id)}/export/runs.csv">Export runs CSV</a></div>
       ${runCharts(d)}<div class="panel"><h2>Runs</h2><div style="overflow:auto;max-height:560px"><table><thead><tr><th>#</th><th>Status</th>${names.map((n) => `<th class="num">${esc(flabel(d, n))}</th>`).join('')}<th class="num">Lap (s)</th><th class="num">${esc(secondShort(d))}</th><th>Feasible</th><th class="num">Tries</th><th></th></tr></thead><tbody>
       ${d.runs.map((r) => `<tr><td class="mono">${r.order + 1}</td><td>${statusChip(r.status)}${r.status === 'running' ? ' <i class="led run"></i>' : ''}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)}</td>`).join('')}
       <td class="num">${r.outcomes.lap_time !== undefined ? fmt(r.outcomes.lap_time, 3) : ''}</td><td class="num">${r.outcomes[secondMetric(d)] !== undefined ? fmt(r.outcomes[secondMetric(d)], 1) : ''}</td>
@@ -387,10 +389,29 @@ function extraCard(s) {
     <span class="dim">${s.sufficient ? '' : `Adds random, previously untested setups in batches of ${s.batch_size} until the model is estimable; existing runs are never changed. ${s.remaining_budget} run slot(s) left.`}</span></div></div>`;
 }
 
+/* Curvature analysis: quadratic response-surface augmentation until the full quadratic model is estimable. */
+function curvatureCard(s) {
+  const run = s.status === 'running';
+  const why = { budget_exhausted: 'The run budget is used up before the quadratic model became estimable.', cancelled: 'Stopped. Completed runs were kept; you can run curvature analysis again.',
+    failed: `Stopped: ${esc(s.error || 'unknown error')}`, integrity_error: `Stopped: ${esc(s.error || 'original data changed')}. The result is not trusted.`,
+    environment_changed: `Stopped: ${esc(s.error || 'simulator or session settings changed')}.` }[s.status];
+  const head = s.sufficient ? ['Sufficient', 'good'] : run ? ['Augmenting for curvature', ''] : ['Insufficient', 'bad'];
+  const rankTxt = s.rank != null && s.n_parameters ? `rank ${s.rank}/${s.n_parameters}` : '';
+  const body = s.sufficient
+    ? `The full quadratic model is estimable${rankTxt ? ` (${rankTxt})` : ''}: squares, interactions, ${s.residual_df ?? ''} residual df.`
+    : run ? `D-optimal/axial points in batches · ${s.completed_extra_runs} added${s.failed_extra_runs ? `, ${s.failed_extra_runs} failed (not counted)` : ''} · budget left ${s.remaining_budget}`
+    : (why ? `<span class="badc">${why}</span><br>` : '') + (s.missing || []).map(esc).join('<br>');
+  return `<div class="panel" id="curv-card"><div class="row"><div><span class="dim">Curvature analysis</span><h2 style="margin:2px 0" class="${head[1]}">${head[0]}</h2></div><span class="spacer"></span>
+    <div style="text-align:right"><b style="font-size:1.6em">${s.valid_observations ?? 0} / ${s.target_observations ?? '?'}</b><br><span class="dim">valid observations for the quadratic model</span></div></div>
+    ${progress(Math.min(s.valid_observations ?? 0, s.target_observations ?? 1), s.target_observations ?? 1)}<p class="hint">${body}</p>
+    <div class="row">${run ? '<button class="btn" id="stop-curv">Stop</button>' : s.sufficient ? '' : `<button class="btn primary" id="run-curv" ${s.can_run_extra ? '' : 'disabled'}>Run curvature analysis</button>`}
+    <span class="dim">Adds axial/centre/D-optimal setups until squares and interactions are estimable; existing runs are never changed. ${s.remaining_budget ?? ''} run slot(s) left.</span></div></div>`;
+}
+
 async function viewAnalysis(id) {
   const d = await api('GET', `/api/experiments/${id}`);
   view().innerHTML = expHeader(d, 'analysis') + `<div class="panel"><div class="row"><div><label for="alpha">Significance level</label><select id="alpha" style="width:auto"><option>0.01</option><option selected>0.05</option><option>0.10</option></select></div>
-    <label style="margin:18px 0 0"><input type="checkbox" id="boot"> bootstrap intervals</label><button class="btn primary" id="rerun" style="margin-top:14px">Run analysis</button><span class="dim" id="busy"></span></div></div><div id="extra"></div><div id="res"></div>`;
+    <label style="margin:18px 0 0"><input type="checkbox" id="boot"> bootstrap intervals</label><button class="btn primary" id="rerun" style="margin-top:14px">Run analysis</button><span class="dim" id="busy"></span></div></div><div id="extra"></div><div id="curv"></div><div id="res"></div>`;
   const run = async () => {
     $('#busy').textContent = ' analysing…'; $('#res').innerHTML = '';
     try {
@@ -401,6 +422,12 @@ async function viewAnalysis(id) {
       const sm = secondMetric(d);
       const sc = Object.values(a.runs).filter((r) => r.status === 'completed' && r.outcomes[sm] !== undefined).map((r) => ({ x: r.outcomes.lap_time, y: r.outcomes[sm], cls: r.run_id === a.best_run_id ? 'pt-best' : r.feasible ? 'pt-ok' : 'pt-bad', r: r.run_id === a.best_run_id ? 7 : 4.5, title: `Run ${r.order + 1}` }));
       const pair = names.length >= 2 ? [names[0], names[1]] : null;
+      const sqFactors = fx.coefficients ? Object.keys(fx.coefficients).filter((t) => t.endsWith('^2')).map((t) => t.slice(0, -2)) : [];
+      const surfHtml = sqFactors.length >= 2 ? `<div class="panel"><h2>Response surface (predicted lap time)</h2>
+        <div class="row"><label for="sx">X factor</label><select id="sx" style="width:auto">${sqFactors.map((n) => `<option value="${esc(n)}">${esc(label(n))}</option>`).join('')}</select>
+        <label for="sy" style="margin-left:14px">Y factor</label><select id="sy" style="width:auto">${sqFactors.map((n) => `<option value="${esc(n)}">${esc(label(n))}</option>`).join('')}</select></div>
+        <div id="surf" style="margin-top:8px"></div>
+        <p class="hint">Slice of the fitted quadratic model with the other factors at the centre of their range; lighter = faster (lower predicted lap).</p></div>` : '';
       $('#res').innerHTML = recoCard(a.recommendation, d) + `<div class="grid g2"><div class="panel"><h2>Factor effects on lap time (low &rarr; high of tested range)</h2>${Charts.bars({ items: eff, goodNegative: true, xLabel: 'seconds (negative = faster); whiskers = 95% CI; * significant' })}
       <p class="hint">R&sup2; ${fmt(fx.r_squared, 3)} &middot; adj. ${fmt(fx.adjusted_r_squared, 3)} &middot; residual df ${fx.residual_df ?? 'n/a'}. Bars show the <em>linear</em> effect of moving a factor from the low to the high end (regression on coded factors, each continuous factor as a number, not as categories).${fx.quadratic && fx.quadratic.length ? ' Squared terms (curvature) are listed under the model summary.' : ' This model has no squared terms, so curvature is not modelled.'}</p>${modelSummary(fx)}</div>
       <div class="panel"><h2>Feasibility: ${esc(secondShort(d))} vs lap time</h2>${Charts.scatter({ points: sc, lines: d.min_stability != null ? [{ h: d.min_stability, label: `min ${d.min_stability}` }] : [], shade: d.min_stability != null ? { y0: 0, y1: d.min_stability } : null, ymin: sc.length && d.mode !== 'speed_dreams' ? Math.min(...sc.map((p) => p.y), d.min_stability - 3) : undefined, xLabel: 'mean lap (s)', yLabel: secondShort(d).toLowerCase() })}
@@ -408,33 +435,90 @@ async function viewAnalysis(id) {
       <div class="grid g2"><div class="panel"><h2>ANOVA (Type II) &mdash; lap time</h2>${fx.anova && fx.anova.rows.length ? `<table><thead><tr><th>Term</th><th class="num">SS</th><th class="num">df</th><th class="num">F</th><th class="num">p</th></tr></thead><tbody>${fx.anova.rows.map((r) => `<tr><td>${esc(label(r.term))}</td><td class="num">${fmt(r.sum_squares, 4)}</td><td class="num">${r.df}</td><td class="num">${r.f_statistic == null ? '' : fmt(r.f_statistic, 2)}</td><td class="num ${r.p_value != null && r.p_value < a.alpha ? 'good' : ''}">${r.p_value == null ? '' : pfmt(r.p_value)}</td></tr>`).join('')}</tbody></table>${warnBlock(fx.anova.warnings || [])}` : `<div class="note">ANOVA not available: ${esc(((fx.anova && fx.anova.warnings) || []).find((w) => /saturated/.test(w)) || 'the model could not be fitted with the runs available.')}</div>`}</div>
       <div class="panel"><h2>Interactions</h2>${fx.interactions.length ? `<table><thead><tr><th>Term</th><th class="num">Coef.</th><th class="num">p</th></tr></thead><tbody>${fx.interactions.map((i) => `<tr><td>${esc(i.term.split(':').map(label).join(' × '))}</td><td class="num">${fmt(i.coefficient, 3)}</td><td class="num ${i.significant ? 'good' : ''}">${pfmt(i.p_value)}</td></tr>`).join('')}</tbody></table>` : '<div class="dim">No interaction terms estimable.</div>'}
       ${pair ? `<h3>Interaction plot: ${esc(label(pair[0]))} &times; ${esc(label(pair[1]))}</h3>${interactionPlot(a, pair[0], pair[1])}` : ''}</div></div>
+      ${surfHtml}
       <div class="panel"><h2>Level comparisons (95% CI)</h2>${a.main_effects.length ? `<table><thead><tr><th>Factor</th><th>Level vs reference</th><th class="num">Diff (s)</th><th class="num">95% CI</th><th class="num">p</th><th>Evidence</th></tr></thead><tbody>
       ${a.main_effects.map((e) => `<tr><td>${esc(label(e.factor))}</td><td class="mono">${fmt(e.level, 2)} vs ${fmt(e.control_level, 2)}</td><td class="num">${fmt(e.mean_difference, 3)}</td><td class="num">${e.confidence_interval_95 ? `${fmt(e.confidence_interval_95[0], 3)} .. ${fmt(e.confidence_interval_95[1], 3)}` : 'withheld'}</td><td class="num">${pfmt(e.p_value)}</td><td><span class="chip ${e.evidence === 'sufficient' ? 'completed' : 'cancelled'}">${esc(e.evidence)}</span></td></tr>`).join('')}</tbody></table>
       <p class="hint">Marginal comparisons pool the other factors; the regression/ANOVA above are the adjusted results. Intervals are withheld when replication is insufficient.</p>` : ''}
       <p class="hint" id="level-note">Continuous factors are reported using regression-based low-to-high effects. Individual level comparisons are displayed only for discrete and categorical factors.</p></div>
 
 `;
+      if (sqFactors.length >= 2) {
+        const coef = fx.coefficients || {};
+        const fb = Object.fromEntries(d.factors.map((f) => [f.name, f]));
+        const span = (f) => (f.high - f.low) || 1;
+        const codedOf = (f, v) => 2 * (v - f.low) / span(f) - 1;
+        const realOf = (f, x) => f.low + (x + 1) * span(f) / 2;
+        const terms = Object.entries(coef);
+        const surfVal = (fa, fb2, xa, xb) => {
+          const xv = { [fa]: xa, [fb2]: xb };
+          let y = coef['Intercept'] || 0;
+          for (const [t, v] of terms) {
+            if (t === 'Intercept' || v === 0) continue;
+            if (t.endsWith('^2')) { const n = t.slice(0, -2); const x = xv[n] || 0; y += v * x * x; }
+            else if (t.includes(':')) { const [p, q] = t.split(':'); y += v * (xv[p] || 0) * (xv[q] || 0); }
+            else y += v * (xv[t] || 0);
+          }
+          return y;
+        };
+        const drawSurf = () => {
+          const fa = $('#sx')?.value, fb2 = $('#sy')?.value;
+          if (!fa || !fb2 || !fb[fa] || !fb[fb2]) return;
+          const N = 25, M = [];
+          for (let i = 0; i < N; i++) { const row = []; for (let j = 0; j < N; j++) row.push(surfVal(fa, fb2, -1 + 2 * j / (N - 1), -1 + 2 * i / (N - 1))); M.push(row); }
+          const faF = fb[fa], fbF = fb[fb2];
+          $('#surf').innerHTML = Charts.contour({ matrix: M, metric: 'lap (s)', xLabel: `${label(fa)} (${fmt(faF.low, 1)} .. ${fmt(faF.high, 1)})`,
+            yLabel: `${label(fb2)} (${fmt(fbF.low, 1)} .. ${fmt(fbF.high, 1)})` });
+        };
+        $('#sx')?.addEventListener('change', drawSurf);
+        $('#sy')?.addEventListener('change', drawSurf);
+        drawSurf();
+      }
     } catch (e) { $('#busy').textContent = ''; $('#res').innerHTML = errorsBox(e); }
   };
   const extraError = (e) => `<div class="panel" id="extra-card"><span class="dim">Analysis quality</span><h2 style="margin:2px 0">Unavailable</h2>${errorsBox(e)}
     <div class="row"><button class="btn" id="extra-retry">Retry</button><span class="dim">The analysis above is unaffected. If this persists, restart F1 SETUP LAB so the frontend and backend versions match.</span></div></div>`;
+  let curvWasRunning = false;
   const drawExtra = async () => {
-    const el = $('#extra'); if (!el) { clearInterval(pollTimer); return null; }
+    const el = $('#extra'), cel = $('#curv'); if (!el && !cel) { clearInterval(pollTimer); return null; }
+    let s = null;
     try {
-      const s = await api('GET', `/api/experiments/${id}/run-extra/status`);
-      el.innerHTML = extraCard(s);
-      $('#run-extra')?.addEventListener('click', async (e) => {
-        e.target.disabled = true;  // a double click must not start two jobs
-        try { await api('POST', `/api/experiments/${id}/run-extra`, { batch_size: 4 }); toast('Additional random runs started', true); watchExtra(); } catch (err) { toast(err.message); }
-        drawExtra();
-      });
-      $('#stop-extra')?.addEventListener('click', async (e) => { e.target.disabled = true; try { await api('POST', `/api/experiments/${id}/run-extra/cancel`); } catch (err) { toast(err.message); } });
-      return s;
+      s = await api('GET', `/api/experiments/${id}/run-extra/status`);
+      if (el) {
+        el.innerHTML = extraCard(s);
+        $('#run-extra')?.addEventListener('click', async (e) => {
+          e.target.disabled = true;  // a double click must not start two jobs
+          try { await api('POST', `/api/experiments/${id}/run-extra`, { batch_size: 4 }); toast('Additional random runs started', true); watchExtra(); } catch (err) { toast(err.message); }
+          drawExtra();
+        });
+        $('#stop-extra')?.addEventListener('click', async (e) => { e.target.disabled = true; try { await api('POST', `/api/experiments/${id}/run-extra/cancel`); } catch (err) { toast(err.message); } });
+      }
     } catch (e) {
-      el.innerHTML = extraError(e);
-      $('#extra-retry')?.addEventListener('click', () => drawExtra());
-      return null;
+      if (el) {
+        el.innerHTML = extraError(e);
+        $('#extra-retry')?.addEventListener('click', () => drawExtra());
+      }
     }
+    try {
+      const rs = await api('GET', `/api/experiments/${id}/response-surface/status`);
+      if (cel) {
+        cel.innerHTML = curvatureCard(rs);
+        $('#run-curv')?.addEventListener('click', async (e) => {
+          e.target.disabled = true;
+          try { await api('POST', `/api/experiments/${id}/response-surface`, { batch_size: 4 }); toast('Curvature analysis started', true); watchExtra(); } catch (err) { toast(err.message); }
+          drawExtra();
+        });
+        $('#stop-curv')?.addEventListener('click', async (e) => { e.target.disabled = true; try { await api('POST', `/api/experiments/${id}/response-surface/cancel`); } catch (err) { toast(err.message); } });
+      }
+      if (curvWasRunning && rs.status !== 'running') {
+        // augmentation finished: re-run the analysis with the quadratic model
+        try { await api('POST', `/api/experiments/${id}/analysis`, { alpha: parseFloat($('#alpha')?.value || 0.05), bootstrap: $('#boot')?.checked || false, model: 'quadratic' }); } catch (_) {}
+        run();
+      }
+      curvWasRunning = rs.status === 'running';
+    } catch (e) {
+      if (cel) cel.innerHTML = extraError(e).replace('id="extra-card"', 'id="curv-card"');
+    }
+    return s;
   };
   const watchExtra = () => poll(async () => {
     const s = await drawExtra();

@@ -21,6 +21,9 @@ import random
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
+import numpy as np
+
+from trialforge.analysis.design_matrix import quadratic_columns
 from trialforge.designer import classical as cl
 from trialforge.errors import DesignError
 from trialforge.evaluation import evaluate_constraints, is_feasible
@@ -505,6 +508,205 @@ class ExperimentDesigner:
         info.update({"complete": True})
         return pts, info
 
+    # ------------------------------------------------- response-surface augmentation
+    @staticmethod
+    def _cfg_key(cfg: dict[str, Any]) -> tuple:
+        return tuple(sorted((k, round(v, 9) if isinstance(v, float) else v) for k, v in cfg.items()))
+
+    def _point(self, spec: ExperimentSpec, coded_row: list[float], tf, aug_type: str, centre: bool = False) -> dict[str, Any]:
+        cfg = self._fill_other(spec, self._two_level_cfg(spec, coded_row, tf))
+        return {
+            "configuration": cfg,
+            "coded": {f.name: float(c) for f, c in zip(tf, coded_row)},
+            "augmentation_type": aug_type,
+            "centre": centre,
+        }
+
+    def _fractional_factorial_part(self, spec: ExperimentSpec, existing_runs: list[Run]):
+        """Regenerate the factorial portion of a resolution >= V fractional factorial and verify it
+        against the existing runs. Returns (tf, rows) or None when branch 1 does not apply."""
+        tf = spec.treatment_factors
+        if not tf or any(f.factor_type != "continuous" for f in tf):
+            return None
+        gens = spec.design_options.get("generators")
+        if not gens:
+            return None
+        try:
+            rows, finfo = cl.fractional_factorial(len(tf), gens)
+        except DesignError:
+            return None
+        if not finfo.get("resolution") or finfo["resolution"] < 5:
+            return None
+        regen = {self._cfg_key(self._fill_other(spec, self._two_level_cfg(spec, [float(v) for v in r], tf))) for r in rows}
+        existing = {
+            self._cfg_key(r.configuration)
+            for r in existing_runs
+            if not (r.metadata or {}).get("center_point")
+        }
+        if regen != existing:
+            return None
+        return tf, [[float(v) for v in r] for r in rows]
+
+    def _ccd_axial_centres(self, spec: ExperimentSpec, tf, center_replicates: int, existing_runs: list[Run]):
+        """Branch 1: axial points plus centre replicates (minus centres already run)."""
+        k = len(tf)
+        out = []
+        n_existing_centres = sum(1 for r in existing_runs if (r.metadata or {}).get("center_point"))
+        for _ in range(max(0, center_replicates - n_existing_centres)):
+            out.append(self._point(spec, [0.0] * k, tf, "center_replicate", centre=True))
+        for i in range(k):
+            for s in (-1.0, 1.0):
+                row = [0.0] * k
+                row[i] = s
+                out.append(self._point(spec, row, tf, "axial"))
+        return out
+
+    def _candidate_pool(self, spec: ExperimentSpec, tf, seed: int) -> list[dict[str, Any]]:
+        """Coded candidate points: factorial corners, face-axial, edge midpoints and seeded interior points."""
+        rng = random.Random(seed)
+        k = len(tf)
+        coded: list[list[float]] = []
+        for bits in itertools.product((-1.0, 1.0), repeat=k):
+            coded.append(list(bits))
+        for i in range(k):
+            for s in (-1.0, 1.0):
+                row = [0.0] * k
+                row[i] = s
+                coded.append(row)
+        for i, j in itertools.combinations(range(k), 2):
+            for a, b in itertools.product((-1.0, 1.0), repeat=2):
+                row = [0.0] * k
+                row[i], row[j] = a, b
+                coded.append(row)
+        for _ in range(240):
+            coded.append([rng.uniform(-1.0, 1.0) for _ in range(k)])
+        seen = {self._cfg_key(c) for c in (r.configuration for r in [])}  # placeholder replaced below
+        pool = []
+        used = set()
+        for row in coded:
+            cfg = self._fill_other(spec, self._two_level_cfg(spec, row, tf))
+            key = self._cfg_key(cfg)
+            if key in used:
+                continue
+            used.add(key)
+            pool.append({"configuration": cfg, "coded_row": row})
+        return pool
+
+    def _rs_matrix(self, spec: ExperimentSpec, configs: list[dict[str, Any]]) -> np.ndarray:
+        X, _ = quadratic_columns(spec, configs)
+        return X
+
+    @staticmethod
+    def _logdet(M: np.ndarray) -> float:
+        return float(np.linalg.slogdet(M.T @ M + 1e-6 * np.eye(M.shape[1]))[1])
+
+    def _d_optimal_points(self, spec: ExperimentSpec, tf, existing_runs: list[Run], count: int,
+                          seed: int, center_replicates: int) -> list[dict[str, Any]]:
+        """Branch 2: centre replicates plus ``count - center_replicates`` D-optimal design points."""
+        k = len(tf)
+        base_cfgs = [r.configuration for r in existing_runs]
+        pool = [p for p in self._candidate_pool(spec, tf, seed)
+                if all(f.accepts(p["configuration"][f.name]) for f in spec.factors) and self._feasible(spec, p["configuration"])]
+        base_keys = {self._cfg_key(c) for c in base_cfgs}
+        pool = [p for p in pool if self._cfg_key(p["configuration"]) not in base_keys]
+        if not pool:
+            raise DesignError("no feasible candidate configurations for response-surface augmentation")
+        n_design = max(0, count - center_replicates)
+        # one consistent model matrix over base + pool; candidate rows are slices of it
+        Xall = self._rs_matrix(spec, base_cfgs + [p["configuration"] for p in pool])
+        n0, p = len(base_cfgs), Xall.shape[1]
+        X0, pool_rows = Xall[:n0], [Xall[n0 + i] for i in range(len(pool))]
+        selected: list[int] = []
+        available = list(range(len(pool)))
+
+        def combined(sel: list[int]) -> np.ndarray:
+            mats = ([X0] if n0 else []) + [pool_rows[i][None, :] for i in sel]
+            return np.vstack(mats) if mats else np.zeros((0, p))
+
+        # Phase 1: raise the rank of the combined model matrix
+        while len(selected) < n_design:
+            cur = int(np.linalg.matrix_rank(combined(selected), tol=1e-9)) if selected or n0 else 0
+            if cur >= p:
+                break
+            best_i, best_r = None, cur
+            for i in available:
+                if i in selected:
+                    continue
+                r = int(np.linalg.matrix_rank(combined(selected + [i]), tol=1e-9))
+                if r > best_r:
+                    best_i, best_r = i, r
+                    if r >= p:
+                        break
+            if best_i is None:
+                break
+            selected.append(best_i)
+        # Phase 2: fill remaining slots by D-optimality (ridge-stabilised log det)
+        while len(selected) < n_design and available:
+            best_i, best_v = None, -np.inf
+            for i in available:
+                if i in selected:
+                    continue
+                v = self._logdet(combined(selected + [i]))
+                if v > best_v:
+                    best_i, best_v = i, v
+            if best_i is None:
+                break
+            selected.append(best_i)
+        # Fedorov swaps: exchange selected points for better pool candidates
+        for _ in range(2):
+            improved = False
+            for si in range(len(selected)):
+                cur_v = self._logdet(combined(selected))
+                best_v, best_i = cur_v, None
+                for i in available:
+                    if i in selected:
+                        continue
+                    trial = selected[:si] + [i] + selected[si + 1:]
+                    v = self._logdet(combined(trial))
+                    if v > best_v + 1e-9:
+                        best_v, best_i = v, i
+                if best_i is not None:
+                    selected[si] = best_i
+                    improved = True
+            if not improved:
+                break
+        out = [self._point(spec, [0.0] * k, tf, "center_replicate", centre=True) for _ in range(center_replicates)]
+        for i in selected:
+            out.append(self._point(spec, pool[i]["coded_row"], tf, "d_optimal"))
+        # verify: the combined matrix must be full rank and well conditioned
+        cfgs = base_cfgs + [pt["configuration"] for pt in out]
+        X = self._rs_matrix(spec, cfgs)
+        rank = int(np.linalg.matrix_rank(X, tol=1e-9 * max(1.0, np.abs(X).max()))) if X.size else 0
+        if rank < X.shape[1]:
+            raise DesignError(f"response-surface augmentation is rank-deficient (rank {rank} of {X.shape[1]} parameters); add more runs")
+        cond = float(np.linalg.cond(X)) if X.shape[1] else np.inf
+        if not np.isfinite(cond) or cond > 30.0:
+            raise DesignError(f"response-surface augmentation is ill-conditioned (condition number {cond:.1f} > 30); adjust the design or add centre points")
+        return out
+
+    def response_surface_augmentation(
+        self,
+        spec: ExperimentSpec,
+        existing_runs: list[Run],
+        count: int,
+        seed: int,
+        center_replicates: int = 6,
+    ) -> list[dict[str, Any]]:
+        """Ordered new configurations that make the full quadratic model estimable.
+
+        Returns point dicts ``{configuration, coded, augmentation_type, centre}``, centre
+        replicates first. Branch 1 reuses a resolution >= V fractional factorial's axial and
+        centre points; branch 2 is a constrained D-optimal augmentation. Deterministic for a
+        given ``seed``. Raises DesignError when no full-rank, well-conditioned plan exists.
+        """
+        tf = spec.treatment_factors
+        if not tf or any(f.factor_type != "continuous" for f in tf):
+            raise DesignError("response-surface augmentation requires continuous treatment factors")
+        part = self._fractional_factorial_part(spec, existing_runs)
+        if part is not None:
+            return self._ccd_axial_centres(spec, part[0], center_replicates, existing_runs)
+        return self._d_optimal_points(spec, tf, existing_runs, count, seed, center_replicates)
+
     # ------------------------------------------------------- sequential
     def random_extension(
         self,
@@ -553,12 +755,13 @@ class ExperimentDesigner:
         *,
         iteration: int = 1,
         source: str = "optimizer",
-        extra_metadata: dict[str, Any] | None = None,
+        extra_metadata: dict[str, Any] | list[dict[str, Any] | None] | None = None,
     ) -> DesignPlan:
         """Create a plan of *new* runs appended after the existing ones.
 
         The run budget counts existing runs; exceeding it raises DesignError. Each configuration is
-        validated against factor domains and input constraints.
+        validated against factor domains and input constraints. ``extra_metadata`` is either one dict
+        applied to every run or a per-configuration list.
         """
         existing = len(result.runs) if result else 0
         if existing + len(configurations) > spec.run_budget:
@@ -574,6 +777,7 @@ class ExperimentDesigner:
                 raise DesignError(f"configuration {cfg} violates factor domain or input constraints")
             order = existing + i
             rid = str(uuid5(NAMESPACE_URL, f"{spec.experiment_id}:seq:{iteration}:{order}:{sorted(cfg.items())}"))
+            meta = extra_metadata[i] if isinstance(extra_metadata, list) else extra_metadata
             runs.append(
                 Run(
                     run_id=rid,
@@ -581,7 +785,7 @@ class ExperimentDesigner:
                     configuration=dict(cfg),
                     order=order,
                     coded=self._coded(spec, cfg),
-                    metadata={"sequential_iteration": iteration, "source": source, **(extra_metadata or {})},
+                    metadata={"sequential_iteration": iteration, "source": source, **(meta or {})},
                 )
             )
         control = result.plan.control_configuration if result else self.control_for(spec)

@@ -84,5 +84,33 @@ const Charts = (() => {
     return wrap(fr.W, fr.H, b, o.label) + `<div class="legend">${o.series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>`;
   }
 
-  return { scatter, bars, lines, esc, f };
+  /** Filled-grid response surface: o.matrix = rows of values, o.xLabel/o.yLabel, o.minor = 'lighter is better' flag */
+  function contour(o) {
+    const M = o.matrix || [], nr = M.length, nc = M[0] ? M[0].length : 0;
+    if (!nr || !nc) return '<div class="empty">No surface data.</div>';
+    const W = o.width || 360, H = o.height || 300, m = { l: 46, r: 14, t: 10, b: 40 };
+    const flat = M.flat(), lo = Math.min(...flat), hi = Math.max(...flat);
+    const span = hi - lo || 1;
+    // blue (fast/good) -> amber -> red (slow) is avoided: use a single-hue ramp, light = low value
+    const col = (v) => {
+      const t = (v - lo) / span;
+      const r = Math.round(30 + t * 200), g = Math.round(60 + t * 120), b = Math.round(90 - t * 40);
+      return `rgb(${r},${g},${b})`;
+    };
+    const X = scale(0, nc - 1, m.l, W - m.r), Y = scale(0, nr - 1, m.t, H - m.b);
+    let b = '';
+    for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) {
+      const x0 = X(j) - (X(1) - X(0)) / 2, y0 = Y(i) - (Y(1) - Y(0)) / 2;
+      b += `<rect x="${x0}" y="${y0}" width="${X(1) - X(0) + 0.6}" height="${Math.abs(Y(1) - Y(0)) + 0.6}" fill="${col(M[i][j])}"><title>${f(M[i][j], 3)}</title></rect>`;
+    }
+    // measured runs overlay
+    (o.points || []).forEach((p) => { b += `<circle cx="${p.fx}" cy="${p.fy}" r="4" fill="#fff" stroke="#111" stroke-width="1.4"><title>${esc(p.title || '')}</title></circle>`; });
+    niceTicks(lo, hi, 5).forEach((t) => { b += `<text x="${m.l - 6}" y="${Y(nr - 1 - ((t - lo) / span) * (nr - 1)) + 4}" text-anchor="end" style="fill:#e6e9ee;font-size:10px">${f(t, 2)}</text>`; });
+    if (o.xTicks) o.xTicks.forEach((t, i) => { b += `<text x="${X(i / (o.xTicks.length - 1) * (nc - 1))}" y="${H - m.b + 15}" text-anchor="middle" style="fill:#e6e9ee;font-size:10px">${esc(t)}</text>`; });
+    if (o.yLabel) b += `<text x="14" y="${(m.t + H - m.b) / 2}" transform="rotate(-90 14 ${(m.t + H - m.b) / 2})" text-anchor="middle" style="fill:#e6e9ee;font-size:11px">${esc(o.yLabel)}</text>`;
+    if (o.xLabel) b += `<text x="${(m.l + W - m.r) / 2}" y="${H - 4}" text-anchor="middle" style="fill:#e6e9ee;font-size:11px">${esc(o.xLabel)}</text>`;
+    return wrap(W, H, b, o.label) + `<div class="legend"><span>predicted ${esc(o.metric || 'value')} (s); lighter = lower</span>${o.points && o.points.length ? `<span>${o.points.length} measured run(s) marked</span>` : ''}</div>`;
+  }
+
+  return { scatter, bars, lines, contour, esc, f };
 })();

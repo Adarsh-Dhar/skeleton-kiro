@@ -81,6 +81,7 @@ class ExperimentRequest(BaseModel):
 class AnalysisRequest(BaseModel):
     alpha: float = Field(0.05, gt=0, lt=0.5)
     bootstrap: bool = False
+    model: Literal["auto", "linear", "pairwise", "quadratic"] = "auto"
 
 
 class OptimiseRequest(BaseModel):
@@ -94,3 +95,11 @@ class RunExtraRequest(BaseModel):
     min_residual_df: int | None = Field(None, ge=5, le=50, description="Default: max(10, number of model parameters)")
     batch_size: int = Field(4, ge=1, le=8)
     seed: int | None = Field(None, ge=0, le=2**31 - 1)
+
+
+class ResponseSurfaceRequest(BaseModel):
+    """Curvature analysis: augment the design until the full quadratic model is estimable."""
+
+    batch_size: int = Field(4, ge=1, le=8)
+    seed: int | None = Field(None, ge=0, le=2**31 - 1)
+    center_replicates: int = Field(6, ge=0, le=12)

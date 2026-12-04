@@ -22,6 +22,7 @@ from scipy import stats as sps
 
 from trialforge.analysis import stats as st
 from trialforge.definitions.registry import DEFAULT_PLUGINS, PluginRegistry
+from trialforge.errors import ValidationError
 from trialforge.evaluation import (
     evaluate_constraints,
     is_feasible,
@@ -49,9 +50,69 @@ from trialforge.models.core import (
 
 ALGORITHM_VERSION = "2.1"
 
+# ``model`` selects the regression/ANOVA term set. ``"auto"`` keeps the historical behaviour:
+# squared terms only for response-surface designs and interactions dropped silently when residual
+# degrees of freedom run short. The explicit models never drop terms silently: an inestimable
+# request raises ValidationError instead.
+MODEL_SETTINGS: dict[str, dict[str, Any]] = {
+    "auto": {"quadratic": "auto", "interactions": "auto", "strict": False},
+    "linear": {"quadratic": False, "interactions": False, "strict": True},
+    "pairwise": {"quadratic": False, "interactions": True, "strict": True},
+    "quadratic": {"quadratic": True, "interactions": True, "strict": True},
+}
+ANALYSIS_MODELS = tuple(MODEL_SETTINGS)
+
 
 def _key(config: dict[str, Any]) -> tuple:
     return tuple(sorted((k, repr(v)) for k, v in config.items()))
+
+
+def _term_label(t: tuple) -> str:
+    return f"{t[0]}^2" if len(t) == 2 and t[0] == t[1] else ":".join(t)
+
+
+def calculate_lack_of_fit(obs: list[tuple[Run, float]], rss: float, rank: int) -> dict[str, Any]:
+    """Split the residual sum of squares into pure error and lack of fit, grouping runs by exact configuration.
+
+    ``obs`` is a list of ``(run, value)``; ``rss``/``rank`` describe the fitted model. Returns
+    ``estimable=False`` with a ``reason`` when there are no replicates, the lack-of-fit degrees of
+    freedom are below 1, or the pure error is numerically zero (deterministic simulator).
+    """
+    groups: dict[tuple, list[float]] = defaultdict(list)
+    for run, v in obs:
+        groups[_key(run.configuration)].append(float(v))
+    n = sum(len(g) for g in groups.values())
+    g = len(groups)
+    ss_pe = float(sum(((np.asarray(v) - np.mean(v)) ** 2).sum() for v in groups.values() if len(v) > 1))
+    df_pe = n - g
+    df_lof = g - int(rank)
+    out: dict[str, Any] = {
+        "estimable": False,
+        "reason": None,
+        "distinct_configurations": g,
+        "df_pure_error": int(df_pe),
+        "ss_pure_error": ss_pe,
+        "df_lack_of_fit": int(df_lof),
+        "ss_lack_of_fit": None,
+        "f_statistic": None,
+        "p_value": None,
+    }
+    if df_pe < 1:
+        out["reason"] = "no replicates: pure error cannot be estimated"
+    elif df_lof < 1:
+        out["reason"] = "fewer distinct configurations than model rank: no lack-of-fit degrees of freedom"
+    elif ss_pe <= 1e-12:
+        out["reason"] = "zero pure error (deterministic simulator or exact replicates): lack of fit cannot be tested"
+    else:
+        ss_lof = max(float(rss) - ss_pe, 0.0)
+        f = (ss_lof / df_lof) / (ss_pe / df_pe)
+        out.update(
+            estimable=True,
+            ss_lack_of_fit=ss_lof,
+            f_statistic=float(f),
+            p_value=float(sps.f.sf(f, df_lof, df_pe)),
+        )
+    return out
 
 
 class AnalysisEngine:
@@ -90,13 +151,21 @@ class AnalysisEngine:
 
     # ---------------------------------------------------------------- main
     def analyse(
-        self, result: ExperimentResult, *, alpha: float | None = None, bootstrap: bool | None = None, seed: int | None = None
+        self,
+        result: ExperimentResult,
+        *,
+        alpha: float | None = None,
+        bootstrap: bool | None = None,
+        seed: int | None = None,
+        model: str = "auto",
     ) -> AnalysisResult:
         """Analyse an ExperimentResult: descriptive statistics, per-treatment and per-factor comparisons, ANOVA,
         regression, interactions and constraint-aware Pareto analysis. Returns an AnalysisResult recording inputs,
         exclusions, assumptions and warnings.
         """
         spec = result.spec
+        if model not in MODEL_SETTINGS:
+            raise ValidationError(f"unknown analysis model '{model}'; use one of {list(ANALYSIS_MODELS)}")
         alpha = alpha if alpha is not None else self.alpha
         bootstrap = self.bootstrap if bootstrap is None else bootstrap
         seed = spec.random_seed if seed is None else seed
@@ -143,8 +212,8 @@ class AnalysisEngine:
             effects.extend(self._configuration_comparisons(spec, result, m, obs, alpha, bootstrap, seed))
             main_effects.extend(self._factor_level_comparisons(spec, result, m, obs, alpha, bootstrap, seed))
             factor_effects_by_metric[m] = self._marginal_means(spec, obs)
-            anova.extend(self._anova(spec, result, m, obs))
-            reg = self._regression(spec, result, m, obs, alpha)
+            anova.extend(self._anova(spec, result, m, obs, model))
+            reg = self._regression(spec, result, m, obs, alpha, model)
             if reg:
                 regression.append(reg)
                 for f in reg.diagnostics.get("outlier_runs", []):
@@ -226,6 +295,7 @@ class AnalysisEngine:
             factor_effects_by_metric=factor_effects_by_metric,
             main_effects=main_effects,
             parameters={"alpha": alpha, "bootstrap": bootstrap, "seed": seed, "exclude_outliers": self.exclude_outliers},
+            analysis_model=model,
         )
 
     # -------------------------------------------------- comparisons helpers
@@ -512,24 +582,67 @@ class AnalysisEngine:
                         colnames[(f.name, f.name)] = [f"{f.name}^2"]
         return terms, colnames, notes
 
-    def _fit_plan(self, spec, obs, *, dummy_discrete, quadratic):
-        """Choose the richest term set (with 2-way interactions) that leaves residual df >= 1."""
+    @staticmethod
+    def _missing_terms(terms: dict[tuple, np.ndarray], X: np.ndarray) -> list[tuple]:
+        """Terms none of whose columns survive the independent-column selection (fully aliased)."""
+        keep = set(st.independent_columns(X))
+        missing, col = [], 1  # column 0 is the intercept
+        for t in terms:
+            width = terms[t].shape[1]
+            if not any(j in keep for j in range(col, col + width)):
+                missing.append(t)
+            col += width
+        return missing
+
+    @staticmethod
+    def _strict_check(model: str, info: dict[str, Any]) -> None:
+        """An explicit model request fails loudly when its terms cannot be estimated."""
+        if info["rank"] < info["n_parameters"] or info["residual_df"] < 1:
+            missing = ", ".join(_term_label(t) for t in info["missing_terms"]) or "unknown"
+            raise ValidationError(
+                f"analysis model '{model}' cannot be fully estimated from these runs: rank {info['rank']} of "
+                f"{info['n_parameters']} parameters, {info['residual_df']} residual degrees of freedom; "
+                f"inestimable terms: {missing}. Add runs (e.g. response-surface augmentation) or choose a simpler model."
+            )
+
+    def _fit_plan(self, spec, obs, *, dummy_discrete, quadratic, interactions=None, strict=False, model="auto"):
+        """Choose the richest allowed term set that leaves residual df >= 1.
+
+        ``interactions=None`` tries with and then without two-way interactions (the historical
+        behaviour); an explicit bool fixes the choice. ``strict`` never falls back and returns
+        ``(terms, colnames, X, y, with_int, info)`` where ``info`` carries the rank, the parameter
+        count, the residual degrees of freedom and the aliased (missing) terms.
+        """
         n = len(obs)
         y = np.array([v for _, v in obs], float)
-        for interactions in (True, False):
+        attempts = (True, False) if interactions is None else (bool(interactions),)
+        last = None
+        for inter in attempts:
             terms, colnames, notes = self._term_blocks(
-                spec, obs, dummy_discrete=dummy_discrete, interactions=interactions, quadratic=quadratic
+                spec, obs, dummy_discrete=dummy_discrete, interactions=inter, quadratic=quadratic
             )
             if not terms:
+                if strict:
+                    raise ValidationError(f"analysis model '{model}' cannot be fitted: no estimable terms")
                 return None
             X = np.column_stack([np.ones(n)] + [terms[t] for t in terms])
-            rank = np.linalg.matrix_rank(X, tol=1e-9 * max(1.0, np.abs(X).max()))
-            if n - rank >= 1:
-                return terms, colnames, X, y, interactions
-        return terms, colnames, X, y, False
+            tol = 1e-9 * max(1.0, np.abs(X).max())
+            rank = int(np.linalg.matrix_rank(X, tol=tol))
+            info = {
+                "rank": rank,
+                "n_parameters": int(X.shape[1]),
+                "residual_df": int(n - rank),
+                "missing_terms": self._missing_terms(terms, X),
+            }
+            last = (terms, colnames, X, y, inter, info)
+            if strict or n - rank >= 1:
+                if strict:
+                    self._strict_check(model, info)
+                return last
+        return last
 
     # --------------------------------------------------------------- ANOVA
-    def _anova(self, spec, result, metric, obs) -> list[AnovaTable]:
+    def _anova(self, spec, result, metric, obs, model: str = "auto") -> list[AnovaTable]:
         out: list[AnovaTable] = []
         n = len(obs)
         run_ids = [r.run_id for r, _ in obs]
@@ -582,15 +695,25 @@ class AnalysisEngine:
             )
         if len(spec.treatment_factors) < 2:
             return out
-        rsm = result.plan.method in ("central_composite", "box_behnken")
-        plan = self._fit_plan(spec, obs, dummy_discrete=True, quadratic=rsm)
+        settings = MODEL_SETTINGS[model]
+        rsm = (
+            result.plan.method in ("central_composite", "box_behnken")
+            if settings["quadratic"] == "auto"
+            else bool(settings["quadratic"])
+        )
+        inter = settings["interactions"]
+        plan = self._fit_plan(
+            spec, obs, dummy_discrete=True, quadratic=rsm,
+            interactions=None if inter == "auto" else inter,
+            strict=settings["strict"], model=model,
+        )
         if plan is None:
             return out
-        terms, colnames, X, y, with_int = plan
+        terms, colnames, X, y, with_int, fit_info = plan
         names = list(terms)
         full_rss, full_rank = st.rss_rank(X, y)
         resid_df = n - full_rank
-        info = self._model_info(spec, obs, terms, X, full_rank, with_int, rsm)
+        info = self._model_info(spec, obs, terms, X, full_rank, with_int, rsm, model, fit_info["missing_terms"])
         warn: list[str] = []
         if resid_df < 1:
             out.append(
@@ -686,7 +809,7 @@ class AnalysisEngine:
             "from interactions. A response-surface design (central composite or Box-Behnken) estimates curvature"
         ]
 
-    def _model_info(self, spec, obs, terms, X, rank, with_int, rsm) -> dict[str, Any]:
+    def _model_info(self, spec, obs, terms, X, rank, with_int, rsm, model="auto", missing_terms=()) -> dict[str, Any]:
         """What the fitted model can and cannot support: parameters, rank, residual df, unique values, replication."""
         n = len(obs)
         by_config: dict[tuple, int] = defaultdict(int)
@@ -694,7 +817,14 @@ class AnalysisEngine:
             by_config[_key({f.name: r.configuration[f.name] for f in spec.treatment_factors})] += 1
         replicated = sum(1 for c in by_config.values() if c > 1)
         pure_error_df = sum(c - 1 for c in by_config.values())
+        y = np.array([v for _, v in obs], float)
+        rss, _ = st.rss_rank(X, y)
+        lof = calculate_lack_of_fit(obs, rss, rank)
         return {
+            "analysis_model": model,
+            "expected_parameters": self._expected_parameters(spec, obs, model, X),
+            "actual_rank": int(rank),
+            "missing_terms": [_term_label(t) for t in missing_terms],
             "n_observations": n,
             "n_parameters": int(X.shape[1]),
             "rank": int(rank),
@@ -711,20 +841,62 @@ class AnalysisEngine:
             "replicated_configurations": replicated,
             "pure_error_df": int(pure_error_df),
             "pure_error_estimable": pure_error_df > 0,
+            "quadratic_terms_count": sum(1 for t in terms if len(t) == 2 and t[0] == t[1]),
+            "interaction_terms_count": sum(1 for t in terms if len(t) == 2 and t[0] != t[1]),
+            "lack_of_fit_df": lof["df_lack_of_fit"],
+            "lack_of_fit_p_value": lof["p_value"],
+            "lack_of_fit_estimable": bool(lof["estimable"]),
+            "lack_of_fit": lof,
         }
 
+    @staticmethod
+    def _expected_parameters(spec, obs, model: str, X: np.ndarray) -> int:
+        """Parameter count of the ideal model: for ``quadratic`` the full quadratic surface
+        (linear + pairwise + squares over the observed factor levels); otherwise the fitted count."""
+        if model != "quadratic":
+            return int(X.shape[1])
+        mains = squares = pairs = 0
+        cols = []
+        for f in spec.treatment_factors:
+            vals = [r.configuration[f.name] for r, _ in obs]
+            levels = sorted(set(vals), key=lambda x: (str(type(x)), x))
+            if len(levels) < 2:
+                cols.append(0)
+                continue
+            if not f.is_numeric:
+                cols.append(len(levels) - 1)
+            else:
+                lo, hi = f.low_high()
+                cols.append(0 if hi == lo else 1)
+                if f.factor_type == "continuous":
+                    squares += 1
+        mains = sum(cols)
+        pairs = sum(a * b for a, b in itertools.combinations(cols, 2))
+        return 1 + mains + pairs + squares
+
     # ---------------------------------------------------------- regression
-    def _regression(self, spec, result, metric, obs, alpha) -> RegressionModel | None:
+    def _regression(self, spec, result, metric, obs, alpha, model: str = "auto") -> RegressionModel | None:
         n = len(obs)
         if n < 3:
             return None
-        rsm = result.plan.method in ("central_composite", "box_behnken")
-        plan = self._fit_plan(spec, obs, dummy_discrete=False, quadratic=rsm)
+        settings = MODEL_SETTINGS[model]
+        rsm = (
+            result.plan.method in ("central_composite", "box_behnken")
+            if settings["quadratic"] == "auto"
+            else bool(settings["quadratic"])
+        )
+        inter = settings["interactions"]
+        plan = self._fit_plan(
+            spec, obs, dummy_discrete=False, quadratic=rsm,
+            interactions=None if inter == "auto" else inter,
+            strict=settings["strict"], model=model,
+        )
         if plan is None:
             return None
-        terms, colnames, X, y, with_int = plan
+        terms, colnames, X, y, with_int, fit_info = plan
         x_rank = np.linalg.matrix_rank(X, tol=1e-9 * max(1.0, np.abs(X).max()))
-        model_info = self._model_info(spec, obs, terms, X, x_rank, with_int, rsm)
+        model_info = self._model_info(spec, obs, terms, X, x_rank, with_int, rsm, model, fit_info["missing_terms"])
+        cond_full = float(np.linalg.cond(X)) if X.shape[1] else None
         names = ["Intercept"] + [c for t in terms for c in colnames[t]]
         keep = st.independent_columns(X)
         warnings: list[str] = []
@@ -757,7 +929,8 @@ class AnalysisEngine:
         warnings.extend(self._curvature_note(spec, rsm))
         diag: dict[str, Any] = {"n": n, "p": X.shape[1], "residual_df": df, "model_info": model_info}
         resid = fit["resid"]
-        diag["condition_number"] = float(np.linalg.cond(X)) if X.shape[1] else None
+        # condition number of the full coded matrix, before aliased columns were dropped
+        diag["condition_number"] = cond_full if cond_full is not None and np.isfinite(cond_full) else None
         if df >= 1:
             diag["shapiro_residual_p"] = st.shapiro_p(resid)
             diag["durbin_watson"] = st.durbin_watson(resid[np.argsort([r.order for r, _ in obs])])
