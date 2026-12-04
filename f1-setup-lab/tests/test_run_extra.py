@@ -18,7 +18,7 @@ from f1lab.api.app import create_app
 from f1lab.services import sufficiency
 from f1lab.services.lab import LabService
 
-K5 = {"extra_parameters": ["front_clift", "rear_clift", "cx"]}  # 2 mapped + 3 discovered = 5 factors
+K5 = {"extra_parameters": ["brake_balance", "front_ride_height", "rear_ride_height"]}  # 2 mapped + 3 discovered = 5 factors
 DESIGN16 = {"method": "random", "n_runs": 16, "replicates": 1, "center_points": 0, "run_budget": 40, "seed": 1}
 
 
@@ -149,7 +149,7 @@ def test_budget_exhausted_stops_and_reports_what_is_missing(make_client):
 
 
 def test_failed_runs_do_not_count_and_are_replaced(make_client):
-    c = make_client(FlakyRunner(fail={17, 18}))  # the first two extra runs fail
+    c = make_client(FlakyRunner(fail={18, 19}))  # the first two extra runs fail (start #1 is the baseline preflight)
     create_and_run(c, "rx-f")
     assert c.post("/api/experiments/rx-f/run-extra", json={"batch_size": 4}).status_code == 202
     s = wait_extra(c, "rx-f")
@@ -182,7 +182,7 @@ async def test_interrupted_job_resumes_after_restart(tmp_path, db_path, monkeypa
 
     lab.create(ExperimentRequest(**{**SD_SESSION, "name": "rx", "experiment_id": "rx-r", **K5,
                                     "design": {**DESIGN16}, "simulator": {"max_retries": 0}}))
-    lab.execute("rx-r")
+    await lab.execute("rx-r")
     while lab.runner.is_running("rx-r"):
         await asyncio.sleep(0.05)
     a = await lab._extra_assess(lab._result("rx-r"), None)

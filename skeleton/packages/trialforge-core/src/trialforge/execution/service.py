@@ -265,6 +265,7 @@ class ExperimentService:
         max_attempts = 1 + (policy.max_retries if adapter.capabilities.retryable else 0)
         last_error = ""
         while True:
+            no_retry = False
             try:
                 self._validate_configuration(spec, run.configuration)
                 try:
@@ -315,7 +316,10 @@ class ExperimentService:
                     pass
             except Exception as exc:  # noqa: BLE001 - adapter failures must not crash the engine
                 last_error = f"{type(exc).__name__}: {exc}"
-            if run.attempts >= max_attempts:
+                # Adapters may mark a failure as deterministic (e.g. ``retryable = False`` on
+                # AdapterError): retrying the same configuration cannot help, so fail at once.
+                no_retry = getattr(exc, "retryable", True) is False
+            if no_retry or run.attempts >= max_attempts:
                 self._fail(run, last_error, retried=run.attempts > 1)
                 return
             run.history.append(

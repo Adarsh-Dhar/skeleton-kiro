@@ -116,9 +116,9 @@ async def test_complete_experiment_through_background_runner_and_service(tmp_pat
     runner = FakeRunner()
     lab = make_lab(tmp_path, db_path, runner)
     lab.create(request("sd-full"))
-    lab.execute("sd-full")
+    await lab.execute("sd-full")
     d = await settle(lab, "sd-full")
-    assert d["counts"]["completed"] == len(d["runs"]) == len(runner.started) > 0
+    assert d["counts"]["completed"] == len(d["runs"]) == len(runner.started) - 1 > 0  # -1: the baseline preflight
     for r in d["runs"]:
         assert r["status"] == "completed" and r["outcomes"]["lap_time"] > 0
     analysis = await lab.analyse("sd-full")
@@ -145,7 +145,7 @@ async def test_restart_retries_interrupted_runs_once_and_finishes_them(tmp_path,
 async def test_restart_keeps_completed_results_and_leaves_other_experiments_alone(tmp_path, db_path):
     lab1 = make_lab(tmp_path, db_path)
     lab1.create(request("sd-done"))
-    lab1.execute("sd-done")
+    await lab1.execute("sd-done")
     before = await settle(lab1, "sd-done")
     await lab1.shutdown()
     lab1.create(request("sd-cut"))
@@ -177,9 +177,9 @@ async def test_unrecoverable_runs_fail_with_reason_then_failed_runs_continue(tmp
     runner3 = FakeRunner()
     lab3 = make_lab(tmp_path, db_path, runner3)
     assert await lab3.startup() == []  # failed runs are never retried implicitly
-    assert lab3.retry_failed("sd-lost") == {"retried": len(ids)}
+    assert await lab3.retry_failed("sd-lost") == {"retried": len(ids)}
     d = await settle(lab3, "sd-lost")
-    assert d["counts"]["completed"] == len(ids) and len(runner3.started) == len(ids)
+    assert d["counts"]["completed"] == len(ids) and len(runner3.started) == len(ids) + 1  # +1: the baseline preflight
     await lab3.shutdown()
 
 
@@ -208,7 +208,7 @@ async def test_failure_of_one_experiment_does_not_stop_recovery_of_others(tmp_pa
 async def test_shutdown_cancels_background_probe_and_runs_and_is_repeatable(tmp_path, db_path):
     lab = make_lab(tmp_path, db_path, FakeRunner(delay_s=30))
     lab.create(request("sd-sd", laps=3))
-    lab.execute("sd-sd")
+    await lab.execute("sd-sd")
     await asyncio.sleep(0.3)
     t0 = time.monotonic()
     await lab.shutdown()

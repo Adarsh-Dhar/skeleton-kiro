@@ -44,6 +44,7 @@ class ScriptedAdapter:
         delayed=False,
         hang=False,
         always_fail=False,
+        no_retry_fail=False,
         validate_error=False,
         metrics=("y",),
     ):
@@ -51,6 +52,7 @@ class ScriptedAdapter:
         self.capabilities = caps or AdapterCapabilities(concurrent=True, max_concurrency=8, retryable=True)
         self.fail_first, self.delay, self.delayed, self.hang, self.always_fail = fail_first, delay, delayed, hang, always_fail
         self.validate_error, self.metrics = validate_error, metrics
+        self.no_retry_fail = no_retry_fail
         self.calls: dict[str, int] = {}
         self.cancelled: list[str] = []
         self.in_flight = 0
@@ -80,6 +82,10 @@ class ScriptedAdapter:
                 await asyncio.sleep(3600)
             if self.delay:
                 await asyncio.sleep(self.delay)
+            if self.no_retry_fail:
+                err = AdapterError("deterministic failure")
+                err.retryable = False
+                raise err
             if self.always_fail or self.calls[ctx.run_id] <= self.fail_first:
                 raise RuntimeError(f"transient failure #{self.calls[ctx.run_id]}")
             if self.delayed:

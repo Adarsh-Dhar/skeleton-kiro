@@ -287,7 +287,17 @@ class SpeedDreamsAdapter:
                 f"{_tail(outcome.stdout_path, outcome.stderr_path)}",
                 retryable=True,
             )
-        parsed = await asyncio.to_thread(parse_result, run_dir)  # AdapterError names the path or parse error
+        try:
+            parsed = await asyncio.to_thread(parse_result, run_dir)  # AdapterError names the path or parse error
+        except AdapterError as exc:
+            # The session ran to completion but left no usable result (e.g. the driver was eliminated for
+            # "too long to finish the lap", or the engine wrote an empty result file). The cause is in the
+            # simulator's own log, so attach its tail; the same configuration fails the same way, so a retry
+            # cannot help.
+            raise SpeedDreamsError(
+                f"{exc}; last output:\n{_tail(outcome.stdout_path, outcome.stderr_path)}",
+                retryable=False,
+            ) from exc
         requested = ctx.metadata.get("requested_metrics")
         measurements = self._measurements(ctx.run_id, parsed, requested)
         return ExecutionResponse(

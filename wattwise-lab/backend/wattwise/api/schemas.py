@@ -193,6 +193,7 @@ class HouseholdSettings(BaseModel):
     charger_power_kw: float | None = Field(None, description="Charger capacity (kW), 1.4 to 350 with at most 2 decimals")
     charger_source: SourceRef | None = None
     baseline_import_id: str | None = Field(None, max_length=40, description="Meter import whose measured profile is the background load")
+    daily_budget: float | None = Field(None, ge=0, le=10000, description="Optional daily spending target shown on the Overview cost gauge")
 
     @field_validator("charger_power_kw", mode="before")
     @classmethod

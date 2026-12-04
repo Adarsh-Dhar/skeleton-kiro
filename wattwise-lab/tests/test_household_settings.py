@@ -85,6 +85,15 @@ def test_owner_data_cannot_claim_to_be_verified(client):
     assert got["settings"]["ev"]["source"]["verification"] == "verified" and got["settings"]["ev"]["source"]["evidence"]["kind"] == "retrieved_url"
 
 
+def test_daily_budget_is_optional_persisted_and_validated(client):
+    assert client.put("/api/household", json=MINE).json()["settings"]["daily_budget"] is None
+    r = client.put("/api/household", json={**MINE, "daily_budget": 12.5})
+    assert r.status_code == 200 and r.json()["settings"]["daily_budget"] == 12.5
+    assert client.get("/api/household").json()["settings"]["daily_budget"] == 12.5
+    assert client.put("/api/household", json={**MINE, "daily_budget": -0.01}).status_code == 422
+    assert client.put("/api/household", json={**MINE, "daily_budget": 10000.01}).status_code == 422
+
+
 def test_clear_keeps_a_backup_that_can_be_restored(client):
     client.put("/api/household", json=MINE)
     r = client.post("/api/household/reset").json()

@@ -40,7 +40,9 @@ def test_car_factors_lists_mapped_and_discovered_with_real_ranges(client):
     assert set(d["mapped"]) == {"tyre_pressure_psi", "suspension"}
     for name, f in d["mapped"].items():
         assert f["low"] < f["high"] and f["unit"] and f["parameter"] and f["label"]
-    assert "mass" in d["discovered"] and "brake_balance" in d["discovered"]
+    # mass/cx/clift are fixed vehicle properties: resolvable but never offered as factors
+    assert "mass" not in d["discovered"] and "cx" not in d["discovered"] and "front_clift" not in d["discovered"]
+    assert "brake_balance" in d["discovered"] and "front_ride_height" in d["discovered"]
     assert client.get("/api/meta/car-factors", params={"car": "no-such-car"}).status_code in (400, 422)
 
 
@@ -54,11 +56,11 @@ def test_run_estimate_reports_budget_and_minutes(client):
 
 
 def test_extra_parameters_become_experiment_factors(client):
-    body = {**SD, "extra_parameters": ["mass"], "design": {**SD["design"], "method": "random", "n_runs": 4, "run_budget": 12}}
+    body = {**SD, "extra_parameters": ["brake_balance"], "design": {**SD["design"], "method": "random", "n_runs": 4, "run_budget": 12}}
     r = client.post("/api/experiments", json=body)
     assert r.status_code == 201, r.text
     names = {f["name"] for f in r.json()["factors"]}
-    assert {"tyre_pressure_psi", "suspension", "mass"} <= names
+    assert {"tyre_pressure_psi", "suspension", "brake_balance"} <= names
 
 
 def test_extra_parameters_reject_unknown_and_unavailable(client):
@@ -68,3 +70,6 @@ def test_extra_parameters_reject_unknown_and_unavailable(client):
     # the request is rejected: the mode defaults to the simulator and the session options are required
     r = client.post("/api/experiments", json={"name": "syn", "extra_parameters": ["mass"]})
     assert r.status_code == 422 and "session option" in r.text
+    # fixed vehicle properties resolve but are refused as experiment factors
+    r = client.post("/api/experiments", json={**SD, "extra_parameters": ["mass"]})
+    assert r.status_code == 422 and "fixed vehicle property" in r.text

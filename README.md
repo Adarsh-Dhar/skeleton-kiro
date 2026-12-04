@@ -1,473 +1,186 @@
-# TRIALFORGE workspace
+# TRIALFORGE: the skeleton SDK
 
-**Live demos (Hugging Face Spaces, free tier, synthetic data):**
-[WATTWISE LAB](https://adarsh2306-wattwise-lab.hf.space) · [F1 SETUP LAB](https://adarsh2306-f1-setup-lab.hf.space)
-— state resets on restart; see [deploy/hf/README.md](deploy/hf/README.md) for how they were built.
+TRIALFORGE (`skeleton/packages/trialforge-core`, Python package `trialforge`) is a **domain-independent SDK for planned experiments**.
+You describe factors, objectives and constraints. It designs the runs, executes them through a pluggable *adapter*, cleans the
+measurements, analyses the effects, proposes better settings, stores everything and writes the report.
 
-**TRIALFORGE** (`skeleton/packages/trialforge-core`, Python package `trialforge`) is a domain-independent SDK for planned experiments: you
-describe factors, objectives and constraints; it generates a design (full/fractional factorial, OFAT, central composite, Box-Behnken, random),
-runs it through an adapter, ingests and cleans measurements, analyses effects (ANOVA, interactions, confidence intervals), proposes better
-settings (Bayesian optimisation), persists everything and writes reports.
+It is the **skeleton** of this project: two unrelated applications ([F1 SETUP LAB](../f1-setup-lab/README.md) and
+[WATTWISE LAB](../wattwise-lab/README.md)) are built on it, and a third domain (coffee roasting) runs on it, with no
+domain code in the SDK.
 
-The workspace holds two independent applications that share one database. The SDK contains no F1 or electricity knowledge (enforced by tests):
+> All example data is synthetic or simulated. There is no connection to any Formula 1 team, live telemetry or physical meter.
 
-| App | Port | Domain | What it does |
-|---|---|---|---|
-| [**F1 SETUP LAB**](f1-setup-lab/README.md) | 8001 | Setup engineering | Car-setup experiments on one of two simulation sources: the **synthetic vehicle model** (an invented response surface for fast screening) or the **Speed Dreams** open-source racing simulator (real simulator output; not Formula 1). Design, run monitor, analysis, optimisation and reports, all built on the SDK |
-| [**WATTWISE LAB**](wattwise-lab/README.md) | 8002 | Household electricity | Household/EV model + simulator adapter, tariffs, smart-meter import and baseline, electricity screens, built on the SDK |
+<!-- SCREENSHOT 1: docs/screenshots/sdk-architecture-diagram.png
+     WHAT: the ASCII pipeline diagram below rendered as an image, OR a screenshot of this README section on GitHub.
+     Optional if the text diagram renders fine on GitHub. -->
 
-How both apps use the SDK: each builds an `ExperimentSpec`, registers an app-owned adapter in an `AdapterRegistry`, and calls `ExperimentService`
-(design, execute through `LocalBackgroundRunner`, `ingest_measurements`, `analyse`, `optimise`, `report`). It imports only the SDK's public
-top-level API, from the installed wheel, never from the source tree. The SDK is frozen: nothing in this release changes it.
-
-**Build your own app on the SDK:** see [Use the TRIALFORGE SDK in your own app](#use-the-trialforge-sdk-in-your-own-app) below.
-
-**Third-domain demonstration.** `scripts/demo-coffee-integration.sh` runs a coffee-roasting experiment through the installed SDK, using an
-adapter registered in an `AdapterRegistry` and selected by `ExperimentSpec.adapter_name` (see
-[skeleton/examples/third_domain_adapter](skeleton/examples/third_domain_adapter/README.md)). The roaster is synthetic, and the SDK has no
-coffee-specific code.
-
-## Install and run
-
-Requires Python 3.11 or newer (`PYTHON_BIN` selects the interpreter). Each start script creates or reuses the app's virtual environment,
-installs the SDK wheel (built if missing; a missing or failed install stops the start) and the root database package and the app, and checks the SDK version reported by `/api/health`, refuses an
-occupied port with a clear message, migrates the root database and starts the server:
-
-```bash
-pnpm run start                 # BOTH apps at once (output prefixed [f1] / [wattwise]); Ctrl+C stops both
-pnpm run stop                  # stop both, from another terminal
-pnpm run status                # which of them is running
-pnpm run start-f1              # F1 SETUP LAB only,  http://127.0.0.1:8001     F1_PORT to change
-pnpm run start-wattwise        # WATTWISE LAB only,  http://127.0.0.1:8002     WATTWISE_PORT to change
-pnpm run start-f1-docker       # F1 SETUP LAB in Docker with Speed Dreams (macOS/Windows; first run installs the simulator)
-pnpm run start-all-docker      # F1 (Docker) + WATTWISE (native) together
+```text
+ExperimentSpec ─► ExperimentDesigner ─► ExperimentService ─► MeasurementEngine ─► Analyzer ─► Optimizer ─► ReportEngine
+ (factors,         (factorial, OFAT,     (lifecycle,         (units, quality,     (effects,    (GP/EI,       (JSON / CSV,
+  objectives,       fractional, blocked,   adapters,           time series,         ANOVA,       Optuna,       versioned,
+  constraints)      CCD, Box-Behnken)      retries, recovery)  provenance)          regression)  stopping)     reproducible)
+                                                  └──────── SQLite / SQLAlchemy persistence (restart-safe) ────────┘
 ```
 
-`pnpm` (or `npm run <name>`) only runs the shell scripts listed in the root `package.json`; there is nothing to install. The same
-commands work without it: `scripts/start-all.sh [start|stop|status|check]`, `scripts/start-f1.sh`, `scripts/start-wattwise.sh` (each
-also accepts `stop`, `status` and `check`, a dry run of interpreter, wheel (WATTWISE), venv, port and database).
-`pnpm run start` refuses to start if either port is taken and names the process holding it. If you are already running the apps, use
-other ports: `F1_PORT=18001 WATTWISE_PORT=18002 pnpm run start`.
+## How the SDK is made
 
-The two apps run as separate processes with separate virtual environments; either can run without the other.
+### 1. Layers that only depend downward
 
-## One database
+The core is a layered library. A layer may import only the layers below it. `tests/test_architecture.py` holds the allowed-import
+table (`LAYERS`) and fails the build if any file breaks it.
 
-Everything both apps store is in **one SQLite file at the repository root, `data/trialforge.db`** (set `TRIALFORGE_DB` to use another file).
-The root package [`db/`](db) owns it: engine (WAL, `busy_timeout`, foreign keys), every app model (`db/models/`), ordered transactional
-migrations (`python -m db.migrate [--status]`), and the app-scoped view of the SDK tables (`db/scoped.py`).
-
-| Tables | Owner | Contents |
+| Layer | Package | Responsibility |
 |---|---|---|
-| `experiments`, `runs`, `measurements`, … | SDK (created by the unmodified `SQLiteExperimentRepository`) | WATTWISE and F1 setup experiments |
-| `app_experiment_owner`, `app_schema_version` | `db` | which app owns each experiment (an app sees only its own); schema version |
-| `ww_*` | WATTWISE LAB | household settings, tariff library, historical meter imports and readings |
+| Foundation | `errors`, `utilities`, `definitions`, `events` | exception hierarchy, restricted expression evaluator, plug-in registry, event bus |
+| Types | `models` | validated pydantic types (`ExperimentSpec`, `Factor`, `Objective`, `Constraint`, `Run`, results) and lifecycle tables |
+| Data | `measurements`, `evaluation` | validation, unit conversion, quality flags, provenance, time series; one shared definition of *outcome / feasible / Pareto* |
+| Engines | `designer`, `analysis`, `optimization`, `reporting` | design matrices, effects and ANOVA, Bayesian optimisation, report assembly |
+| Contracts | `adapters` | adapter protocol, metadata, capabilities, `AdapterRegistry` |
+| Storage | `persistence`, `history` | SQLAlchemy repository, migrations, job queue, read-only history |
+| Orchestration | `execution` | `ExperimentService` (lifecycle, retries, recovery), `LocalBackgroundRunner` |
 
-There are no other stores: no per-app databases, Parquet files, JSON tariff file, evidence files or browser storage. WATTWISE ships no demo data; its synthetic sandbox pack
-lives in `wattwise-lab/demo-sandbox/` and only ever uses its own database.
+Full diagram and the data flow of one run: [docs/architecture/overview.md](docs/architecture/overview.md).
 
-**Upgrading WATTWISE from an earlier version** (with `wattwise.db`, `tariffs.json`):
+### 2. One public API, one adapter contract
+
+* Everything an application may use is in `trialforge.__all__` (69 names). `tests/public_api_snapshot.txt` lists the names that
+  must never disappear; additions are allowed.
+* A domain plugs in by implementing one `ExperimentAdapter` and registering it in an `AdapterRegistry`. The spec selects it by name
+  (`ExperimentSpec.adapter_name`). The adapter declares what it can do through `AdapterCapabilities`, and recovery after a crash is driven by those capabilities.
+* **The core never imports an example or an application**, and never mentions a domain by name. Both are tested.
+* Extension points (metric, transformation, objective, constraint, optimiser, report) are explicit registrations in `PluginRegistry`.
+  There is no dynamic import, `eval`, `exec` or `pickle` in the source (tested).
+
+### 3. Safe by construction
+
+* The run is persisted as `RUNNING` **before** the adapter is called, so a crash is visible and never silently completed or repeated.
+* A run, its raw and processed measurements and the experiment status are committed in **one transaction**.
+* Raw measurements are never changed or deleted. Unit conversion keeps `raw_value` and `raw_unit`; outliers are flagged, not removed.
+* Everything is seeded from `ExperimentSpec.random_seed`; no global random state.
+* Statistics rules (steering): the run is the unit of analysis, treatments are never pooled, and an interval the data cannot support is
+  reported as `evidence="insufficient"`. A heuristic is never presented as a calibrated prediction.
+
+### 4. Built spec-first with Kiro
+
+The SDK was built with Kiro in the structure below. Everything is committed in [`.kiro/`](.kiro/).
+
+| Kiro feature | What is in the repo | Why it mattered |
+|---|---|---|
+| **Specs** | [`.kiro/specs/completion/`](.kiro/specs/completion/): `requirements.md` (R1 to R15), `design.md`, `tasks.md` | Every requirement has an ID that tasks and tests refer to; work resumed cleanly after interruptions |
+| **Steering** | 6 files in [`.kiro/steering/`](.kiro/steering/): domain independence, architecture boundaries, testing requirements, public-API stability, coding conventions, statistical correctness | Stops "helpful" shortcuts that would leak a domain into the core or weaken a test |
+| **Hooks** | 5 `PostFileSave` hooks in [`.kiro/hooks/`](.kiro/hooks/): affected tests, lint, architecture boundaries, package imports, integration tests | A regression shows up on the save that caused it |
+| **Custom agents** | 6 agents in [`.kiro/agents/`](.kiro/agents/) generated from [`ownership.json`](.kiro/ownership.json): `contracts-owner`, `statistics-owner`, `execution-owner`, `designer-measurements-owner`, `optimisation-owner`, `examples-docs-owner` | Parallel agents with **disjoint file ownership**: each agent may write only its own paths (deny rule for everything else); shared types change only through `contracts-owner` |
+
+<!-- SCREENSHOT 2: docs/screenshots/sdk-kiro-config.png
+     WHAT: Kiro IDE with the file explorer open on skeleton/.kiro showing agents/, hooks/, specs/completion/, steering/ expanded,
+     and the editor showing skeleton/.kiro/ownership.json. One window, both visible. -->
+
+## Install
 
 ```bash
-python scripts/migrate_to_root_db.py --dry-run         # rehearse on a copy, change nothing
-python scripts/migrate_to_root_db.py                   # back up to data/backups/<time>/, migrate, verify; legacy files kept
-python scripts/migrate_to_root_db.py --delete-legacy   # ... then delete the legacy stores, only if verification passed
+pip install -e ./packages/trialforge-core            # core (Python 3.11+)
+pip install -e "./packages/trialforge-core[optuna]"  # + Optuna optimisation strategy
+pip install -e "./packages/trialforge-core[dev]"     # + tests, reference implementations, ruff
 ```
 
-Re-running is safe. Household settings in a browser are uploaded the next time WATTWISE is opened in that browser.
-
-## What is real and what is simulated
-
-| Label | Where it comes from |
-|---|---|
-| F1 `SPEED DREAMS SIMULATION` | measurements produced by the Speed Dreams open-source racing simulator (not Formula 1, not real-car data) |
-| F1 `SYNTHETIC` | everything the synthetic vehicle model produces: an invented response surface, not real telemetry |
-| WATTWISE inputs | yours (bill, meter export, labels, vehicle documents) or a cited source, each with a source record; no built-in example household ([data sources](wattwise-lab/docs/DATA_SOURCES.md)) |
-| WATTWISE `historical_measured` | your imported meter readings (`…_priced` = priced with the tariff you entered) |
-| WATTWISE `projected` | model estimate for a schedule |
-| WATTWISE `measured_schedule` | readings after actually running a schedule at home |
-
-Savings are only real when measured. Speed Dreams results describe the simulator's model only; they are predictions about that
-model, not about Formula 1 cars.
-
-## Use the TRIALFORGE SDK in your own app
-
-TRIALFORGE knows nothing about F1, electricity or any other domain. You connect it to **your** system (a simulator, an
-instrument, a lab process, a web API) by writing one **adapter**, and you describe each study as an **`ExperimentSpec`**. The SDK
-then designs the runs, executes them through your adapter, cleans and stores the measurements, analyses the effects, proposes
-better settings and writes reports. F1 SETUP LAB and WATTWISE LAB are built exactly this way. The walkthrough below builds a
-small app from scratch. Every code block is a working file: `tests/test_readme_sdk_guide.py` extracts the blocks and runs them
-against the installed SDK, so this section cannot drift from the real API.
-
-### 1. Install the SDK into your project
-
-Python 3.11 or newer. The SDK is the `trialforge-core` distribution (import name `trialforge`). Install the built wheel rather than
-importing the source tree:
-
-```bash
-python -m venv .venv && . .venv/bin/activate
-pip install /path/to/skeleton-kiro-main/skeleton/dist/trialforge_core-0.2.2-py3-none-any.whl
-# or build the wheel first:  pip wheel --no-deps -w dist /path/to/skeleton-kiro-main/skeleton/packages/trialforge-core
-pip install "optuna>=3.5"     # optional: enables the "optuna" optimiser
-python -c "import trialforge; print(trialforge.__version__)"     # 0.2.2
-```
-
-Runtime dependencies are pydantic, SQLAlchemy, numpy and scipy, all installed with the wheel. Pin the version in your own
-`pyproject.toml` (for example `trialforge-core>=0.2.2,<0.3`). Import only names from the package root (`from trialforge import ...`).
-Deep imports such as `trialforge.analysis.engine` are internal and may change. WATTWISE has a test that enforces this rule. Copy it.
-
-### 2. Lay out your app
-
-```
-my_app/
-  __init__.py
-  adapter.py       # connects TRIALFORGE to your system (the only domain-specific SDK code you write)
-  experiment.py    # the ExperimentSpec and the design -> run -> analyse -> optimise -> report flow
-  web.py           # optional: the same behind an HTTP API, running in the background
-```
-
-### 3. Write the adapter
-
-An adapter is a plain class (a runtime-checkable protocol, so you don't subclass anything). It needs:
-
-- `metadata`: its `name` must match `ExperimentSpec.adapter_name`. Set `synthetic=True` for simulated data, and reports will say so.
-- `capabilities`: the engine trusts these, so be honest. `idempotent=True` means re-running the same `run_id` is safe and gives the same result. `resumable=True` means `status()` and `collect_result()` still work after a restart. `concurrent` and `max_concurrency` control parallel runs.
-- `validate(config)`: raise `AdapterError` for configurations your system cannot run. These are never retried.
-- `execute_run(ctx)`: does the work for one run and returns `ExecutionResponse(completed=True, measurements=[...])`. `ctx` holds `run_id`, `configuration`, `attempt`, `idempotency_key`, `random_seed` and `metadata["requested_metrics"]`.
-- `prepare`, `execute`, `collect_result`, `status` and `cancel`: required by the protocol. Simple immediate adapters can stub them as below.
-- **Delayed results** (lab tests that finish hours later): declare `delayed_measurements=True`, return `ExecutionResponse(completed=False, handle="...")`, answer `collect_result(run_id)` once data exist, and call `service.collect_pending(experiment_id)`.
-
-Each `Measurement` carries `metric`, `value` and `unit` (convertible units such as `W`/`kW` or `ms`/`s` are converted to the
-unit in the `MeasurementDefinition`), plus `source` (provenance) and `metadata["synthetic"]` for simulated values. Time series:
-one `Measurement` per sample with a `timestamp`, and `time_series=True` on the definition. Never "fix" suspicious values in the
-adapter: the measurement engine flags outliers, duplicates and unit mismatches, and the analysis decides what to use.
+## Thirty-second tour
 
 ```python
-# file: my_app/adapter.py
-"""Connects TRIALFORGE to your system. Here: a SYNTHETIC bread oven (a made-up model, for illustration)."""
-from __future__ import annotations
-
-import hashlib
-import random
-
-from trialforge import (
-    AdapterCapabilities,
-    AdapterError,
-    AdapterMetadata,
-    ExecutionContext,
-    ExecutionResponse,
-    ExecutionStatusResponse,
-    Measurement,
-    MeasurementResponse,
-)
-
-
-class OvenAdapter:
-    metadata = AdapterMetadata(
-        name="bread-oven",                 # ExperimentSpec.adapter_name selects the adapter by this name
-        version="1.0",
-        domain="baking",
-        synthetic=True,                    # True: the data is simulated, and reports say so
-        description="Synthetic oven: crust, moisture and score for a bake setting",
-        input_schema={"temperature": {"type": "continuous", "min": 160, "max": 260},
-                      "minutes": {"type": "continuous", "min": 10, "max": 60}},
-    )
-    capabilities = AdapterCapabilities(immediate_execution=True, concurrent=True, max_concurrency=4,
-                                       retryable=True, idempotent=True, resumable=False)
-
-    async def validate(self, config: dict) -> None:
-        """Reject what your system cannot run (never retried)."""
-        if config["temperature"] * config["minutes"] > 14000:
-            raise AdapterError("this combination would burn the loaf")
-
-    async def prepare(self, context: ExecutionContext) -> None:
-        return None
-
-    async def execute_run(self, ctx: ExecutionContext) -> ExecutionResponse:
-        """Called once per run, possibly concurrently. Talk to your instrument/simulator/API here."""
-        t, m = float(ctx.configuration["temperature"]), float(ctx.configuration["minutes"])
-        rng = random.Random(int(hashlib.sha256(ctx.run_id.encode()).hexdigest()[:12], 16))  # same run id -> same result
-        crust = (t - 150) * m / 400 + rng.gauss(0, 0.2)
-        moisture = 45 - 0.4 * m - 0.03 * (t - 200) + rng.gauss(0, 0.5)
-        score = 10 - (crust - 6) ** 2 / 3 - (moisture - 33) ** 2 / 20 + rng.gauss(0, 0.2)
-        ms = [Measurement(run_id=ctx.run_id, metric=k, value=round(v, 4), unit=u, source="oven-sim v1", metadata={"synthetic": True})
-              for k, v, u in (("crust", crust, "index"), ("moisture", moisture, "percent"), ("score", score, "points"))]
-        return ExecutionResponse(completed=True, measurements=ms)
-
-    async def execute(self, config: dict) -> ExecutionResponse:          # legacy path, required by the protocol
-        raise AdapterError("use execute_run")
-
-    async def collect_result(self, run_id: str) -> MeasurementResponse:  # only for delayed measurements
-        return MeasurementResponse(completed=False)
-
-    async def status(self, handle: str) -> ExecutionStatusResponse:
-        return ExecutionStatusResponse(state="unknown")
-
-    async def cancel(self, run_id: str) -> None:
-        return None
-```
-
-### 4. Describe the experiment, then run, analyse, optimise and report
-
-| Spec field | What it holds |
-|---|---|
-| `factors` | what you vary: `Factor(name, factor_type="continuous" \| "discrete" \| "categorical", lower/upper or values, unit, default)`. The default is the control and baseline setting. |
-| `objectives` | `Objective(metric, direction="maximize" \| "minimize", weight)`. Two or more objectives give Pareto analysis. |
-| `constraints` | `Constraint(metric, kind="output", minimum/maximum)` marks runs infeasible (never recommended). `kind="input"` limits configurations. |
-| `measurement_definitions` | one per metric: unit, `required`, expected range, `time_series`, outlier method |
-| `design_method` + `design_options` | `factorial` (`continuous_levels`, `replicates`, `center_points`), `fractional_factorial` (`generators`), `ofat`, `central_composite`, `box_behnken`, `random` (`n_runs`) |
-| `run_budget`, `random_seed` | upper limit on runs (designs and optimiser additions), and reproducibility |
-| `execution` | `ExecutionPolicy(max_retries, max_concurrency, run_timeout_seconds)` |
-| `metadata` | anything your app needs to keep with the study (WATTWISE stores the household and its input sources here) |
-
-`ExperimentService` is the single entry point:
-
-- `design(spec)` validates the spec and stores the plan.
-- `run(spec)` designs and executes the plan.
-- `execute(plan)` and `run_pending(id)` execute what is queued.
-- `analyse(result)` returns effects, ANOVA, regression, feasible and infeasible runs, the best run and the Pareto front.
-- `optimise(spec, result, count, method)` returns recommendations. Methods: `bayesian` (Gaussian process with Expected Improvement, constraint-aware), `optuna`, `random`, `grid`.
-- `add_runs(id, configurations)` queues the recommendations. Alternatively, `run_sequential(id, iterations, batch_size)` runs the suggest-and-measure loop with stopping rules.
-- `report(result, analysis)` returns a versioned report object.
-- `ingest_measurements(id, run_id, measurements)` attaches results measured outside the adapter.
-- Also available: `get`, `cancel`, `retry_run`, `recover`.
-
-Pass a `SQLiteExperimentRepository("sqlite:///file.db")` to make everything persist across restarts. Without it the service uses
-an in-memory database.
-
-```python
-# file: my_app/experiment.py
-"""Describe, run, analyse, optimise and report one experiment."""
+# docs-test
 import asyncio
-
 from trialforge import (
     AdapterRegistry,
-    Constraint,
+    Analyzer,
     ExperimentService,
     ExperimentSpec,
     Factor,
     MeasurementDefinition,
     Objective,
-    ReportEngine,
-    SQLiteExperimentRepository,
+    Optimizer,
 )
-
-from my_app.adapter import OvenAdapter
+from examples.third_domain_adapter.adapter import CoffeeRoastAdapter
 
 spec = ExperimentSpec(
-    experiment_id="bake-001",
-    name="Best bake setting",
-    hypothesis="A hotter, shorter bake scores higher without drying the loaf",
-    adapter_name="bread-oven",
+    experiment_id="readme-roast",
+    name="Roast study",
     factors=[
-        Factor(name="temperature", factor_type="continuous", lower=190, upper=240, unit="degC", default=210),
-        Factor(name="minutes", factor_type="continuous", lower=20, upper=45, unit="min", default=35),
+        Factor(name="temperature", factor_type="continuous", lower=195, upper=215, unit="degC"),
+        Factor(name="duration", factor_type="continuous", lower=6, upper=14, unit="min"),
+        Factor(name="airflow", factor_type="continuous", lower=0, upper=100, unit="percent"),
     ],
-    objectives=[Objective(metric="score", direction="maximize")],
-    constraints=[Constraint(metric="moisture", kind="output", minimum=30)],  # runs below 30 % are infeasible
+    objectives=[Objective(metric="quality", direction="maximize")],
     measurement_definitions=[
-        MeasurementDefinition(metric="score", unit="points"),
-        MeasurementDefinition(metric="crust", unit="index"),
+        MeasurementDefinition(metric="quality", unit="score"),
         MeasurementDefinition(metric="moisture", unit="percent"),
+        MeasurementDefinition(metric="colour", unit="index"),
     ],
-    design_method="factorial",
-    design_options={"continuous_levels": 3, "replicates": 2},
+    design_method="central_composite",
     run_budget=40,
-    random_seed=42,
+    random_seed=7,
 )
 
 
 async def main():
     registry = AdapterRegistry()
-    registry.register(OvenAdapter())
-    service = ExperimentService(registry=registry, repository=SQLiteExperimentRepository("sqlite:///my_app.db"))
-
-    result = await service.run(spec)                       # design + execute every planned run, persisted
-    print("runs:", len(result.runs), "completed:", sum(r.status.value == "completed" for r in result.runs))
-
-    analysis = service.analyse(result)
-    best = next(r for r in result.runs if r.run_id == analysis.best_run_id)
-    print("best feasible run:", best.configuration)
-    reg = next(r for r in analysis.regression if r.metric == "score")      # coded -1..+1: 2 x estimate = low-to-high change
-    for c in reg.coefficients[1:]:
-        print(f"effect on score: {c.term:22} {2 * c.estimate:+.2f}  p={c.p_value:.3f}")
-    print("infeasible runs (moisture < 30 %):", len(analysis.infeasible_runs))
-
-    recs = service.optimise(spec, result, count=2, method="bayesian")
-    for r in recs:
-        print("suggest:", {k: round(v, 1) for k, v in r.configuration.items()}, "-", r.rationale[:70])
-    service.add_runs(spec.experiment_id, [r.configuration for r in recs], iteration=1, source="optimizer:bayesian")
-    result = await service.run_pending(spec.experiment_id)  # measure the suggestions
-    print("after optimisation:", len(result.runs), "runs")
-
-    report = service.report(result, service.analyse(result))
-    open("bake-001-report.json", "w").write(report.model_dump_json(indent=2))
-    open("bake-001-runs.csv", "w").write(ReportEngine.to_csv(result))
-    print("report written; best:", report.best_configuration)
+    registry.register(CoffeeRoastAdapter())
+    service = ExperimentService(registry=registry)
+    result = await service.run(spec)  # design + execute, persisted automatically
+    analysis = Analyzer().analyse(result)
+    print(len(result.runs), "runs; best run:", analysis.best_run_id)
+    print(Optimizer().suggest(spec, result, count=1)[0].rationale)
 
 
-if __name__ == "__main__":
-    asyncio.run(main())
+asyncio.run(main())
 ```
 
-Run it with `python -m my_app.experiment`. It prints the 18 designed runs (3 × 3 levels × 2 replicates), the best **feasible**
-setting, the effect of each factor on the score with its p-value (the regression is coded −1…+1, so `2 × estimate` is the change
-from the low to the high end of the range), how many runs broke the moisture constraint, two Bayesian suggestions, and the run
-count after measuring them. It writes `bake-001-report.json` and `bake-001-runs.csv`, and `ReportEngine.measurements_csv` and
-`effects_csv` export the other tables. Running it twice gives identical designs and results, because the seed and the run ids
-are deterministic.
+Run it from the repository root (so that `examples` is importable): `python -m examples.quickstart` runs a longer version.
 
-### 5. Serve it from a web app (background execution)
+<!-- SCREENSHOT 3: docs/screenshots/sdk-quickstart-output.png
+     WHAT: terminal after running `python -m examples.quickstart` from skeleton/ (venv active), showing the run count and the best-run line.
+     Crop to the output only. -->
 
-`service.run()` blocks until every run is done. In a server, design first and hand execution to a `LocalBackgroundRunner`, then
-poll `service.get(id)`. On start-up, `service.recover()` resumes or retries runs interrupted by a crash, depending on what the
-adapter declares (`idempotent`, `resumable`). This is how both apps here work (FastAPI + `LocalBackgroundRunner`).
+## Proof that it is a skeleton: three adapters, zero core changes
 
-```python
-# file: my_app/web.py
-"""The same experiment behind a small FastAPI app, executed in the background."""
-from contextlib import asynccontextmanager
+| Example | Domain | Data |
+|---|---|---|
+| [`f1_simulator_adapter`](examples/f1_simulator_adapter/adapter.py) | vehicle setup | **synthetic** vehicle model |
+| [`wattwise_meter_adapter`](examples/wattwise_meter_adapter/adapter.py) | household electricity | **simulated** smart meter, tariff costing |
+| [`third_domain_adapter`](examples/third_domain_adapter/adapter.py) | coffee roasting | **synthetic** deterministic roaster |
 
-from fastapi import FastAPI, HTTPException
-from trialforge import AdapterRegistry, ExperimentService, LocalBackgroundRunner, Measurement, SQLiteExperimentRepository
+One contract suite (`tests/contracts/test_adapter_contract.py`) runs against **all** adapters. A new domain needs a new adapter and nothing else; if it needs a core change,
+that is treated as a design bug in the core. The two real applications install the built wheel from `dist/` like any third-party package.
 
-from my_app.adapter import OvenAdapter
-from my_app.experiment import spec
+<!-- SCREENSHOT 4: docs/screenshots/sdk-tests-passing.png
+     WHAT: terminal in skeleton/ after `python -m pytest -q`, last lines visible with the pass count (the run I made: 316 passed, 1 skipped).
+     Re-run it yourself and screenshot your own result. Do not edit the numbers. -->
 
-registry = AdapterRegistry()
-registry.register(OvenAdapter())
-service = ExperimentService(registry=registry, repository=SQLiteExperimentRepository("sqlite:///my_app.db"))
-runner = LocalBackgroundRunner(service)
+## What it does
 
+* **Designs**: full factorial, OFAT, random, fractional factorial (defining relations, alias structure, resolution), blocked, central composite, Box-Behnken, sequential extension. Seeded and reproducible.
+* **Execution**: lifecycle state machine, several adapters per experiment, retries, idempotency, cancellation, delayed measurements, concurrency limits, timeouts, restart recovery.
+* **Measurements**: validation, unit conversion, quality flags (invalid / missing / outlier / sensor warning), time series, derived metrics, provenance.
+* **Statistics**: per-treatment and per-level comparisons (no pooling), Welch / paired / bootstrap intervals, one-way and Type II factorial ANOVA, OLS with diagnostics, interactions, constraint-aware Pareto analysis.
+* **Optimisation**: Gaussian-process Bayesian optimisation with Expected Improvement, constraint feasibility, multi-objective (ParEGO), Optuna, grid / random, quadratic response-surface search, stopping rules.
+* **Persistence**: SQLAlchemy (SQLite default), transactional commits, durable job queue, migration from 0.1 databases, run-extra job records.
+* **Reports**: versioned JSON and CSV with reproducibility metadata.
 
-@asynccontextmanager
-async def lifespan(app):
-    await service.recover()          # after a crash/restart: resume or retry interrupted runs (as capabilities allow)
-    yield
-    await runner.shutdown()
+## Documentation
 
+| | |
+|---|---|
+| Getting started | [Installation](docs/getting_started/installation.md) · [Quickstart](docs/getting_started/quickstart.md) |
+| Concepts | [Architecture](docs/architecture/overview.md) · [Statistical methods](docs/architecture/statistics.md) · [Execution & recovery](docs/architecture/execution_and_recovery.md) |
+| Building apps | [Adapter development guide](docs/adapter_development/guide.md) · [Tutorial: from design to report](docs/tutorials/first_experiment.md) · [Tutorial: optimisation loop](docs/tutorials/optimisation_loop.md) |
+| Reference | [API reference](docs/api_reference/index.md) (generated) · [Limitations](docs/limitations.md) |
+| Project | [Kiro spec, steering and hooks](.kiro/) |
 
-app = FastAPI(lifespan=lifespan)
-
-
-@app.post("/experiments/{eid}")
-def create(eid: str):
-    plan = service.design(spec.model_copy(update={"experiment_id": eid}))
-    return {"id": eid, "planned_runs": len(plan.runs)}
-
-
-@app.post("/experiments/{eid}/execute", status_code=202)
-async def execute(eid: str):         # async: the runner needs the running event loop
-    runner.submit(eid)               # returns at once; runs execute in the background
-    return {"started": True}
-
-
-@app.get("/experiments/{eid}")
-def status(eid: str):
-    try:
-        res = service.get(eid)
-    except KeyError:
-        raise HTTPException(404) from None
-    counts = {}
-    for r in res.runs:
-        counts[r.status.value] = counts.get(r.status.value, 0) + 1
-    return {"status": res.status.value, "runs": counts}
-
-
-@app.post("/experiments/{eid}/runs/{run_id}/measurements")
-async def ingest(eid: str, run_id: str, body: dict):
-    """Results measured outside the adapter (lab sheet, instrument export) for a run that has not been executed."""
-    ms = [Measurement(run_id=run_id, metric=k, value=float(v["value"]), unit=v["unit"], source=body.get("source", "manual"))
-          for k, v in body["values"].items()]
-    run = await service.ingest_measurements(eid, run_id, ms)
-    return {"run": run_id, "status": run.status.value}
-```
-
-`uvicorn my_app.web:app` starts it. `POST /experiments/<id>` designs, `POST .../execute` starts the background runs, and
-`GET /experiments/<id>` shows progress. The `measurements` route records a run measured by hand: the run is completed with
-those values and keeps their `source`.
-
-### 6. Test your adapter, and avoid the common mistakes
-
-- **Contract tests:** copy `skeleton/packages/trialforge-core/tests/contracts/test_adapter_contract.py` into your tests and add your adapter. It checks protocol conformance, metadata, validation, units, determinism, concurrency and a full experiment through the service.
-- **Read the adapter guide** ([skeleton/docs/adapter_development/guide.md](skeleton/docs/adapter_development/guide.md)) for delayed measurements, plug-ins (derived metrics, transformations, custom objectives, constraints, optimisers and report sections, registered by name in a `PluginRegistry`) and custom units.
-- **One adapter per configuration:** if every experiment needs its own adapter (for example its own household, as in WATTWISE), register it under a unique name such as `my-app/<experiment id>` and set `adapter_name` to match. Re-register the adapters at start-up before calling `recover()`.
-- **`execute_run` is called concurrently.** Keep per-run state in local variables, or declare `concurrent=False`.
-- **A constraint metric must be measured.** Output constraints and objectives refer to metrics in `measurement_definitions`, and runs missing a `required` metric fail when `strict_required_metrics=True`, which is the default.
-- **Honesty is part of the contract:** mark simulated data `synthetic`, keep `source` on every measurement, and present a model's output as a prediction. Optimiser recommendations are labelled `prediction_kind="model_prediction"`; measure them before you claim a result.
-- **Limits:** see [skeleton/docs/limitations.md](skeleton/docs/limitations.md) (sample sizes, model assumptions, what the statistics can and cannot show).
-
-## Release check
+## Tests
 
 ```bash
-scripts/check-release.sh
+cd skeleton && python -m pytest -q       # unit, integration, contract, regression, architecture, docs
 ```
 
-Works from a clean checkout (needs Python 3.11+ and access to PyPI). It creates its own environment, `.run/release-venv` (recreated on every
-run; `--reuse` keeps it), builds the TRIALFORGE wheel into `skeleton/dist/`, installs that wheel with its test extras, the root database
-package and both apps with their test dependencies, and checks that WATTWISE uses the SDK from that environment's `site-packages` (not the
-source tree) and that F1 SETUP LAB also uses the installed SDK and does not depend on FastF1. It then builds the other packages, lints, compiles every Python file, checks JavaScript and shell syntax, runs the SDK, root,
-F1 and WATTWISE test suites and the browser tests (when Playwright's Chromium is installed; `INSTALL_CHROMIUM=1` downloads it), and prints
-PASSED / FAILED / SKIPPED / UNAVAILABLE separately. Opt-in: `RUN_SPEEDDREAMS_TESTS=1` (real Speed Dreams simulator runs;
-needs an installation), `RUN_START_SMOKE=1` (startup smoke, below). The real-household check is always listed as a SKIPPED manual
-gate. Skipped and unavailable checks are not passes.
+Layers of tests: `unit/`, `integration/` (including simulated process death against a file database), `contracts/`, `regression/` (one test per fixed defect),
+and root `tests/` for architecture, public-API snapshot and docs (every `# docs-test` snippet is executed).
 
-**Startup smoke (`RUN_START_SMOKE=1`).** Starts F1 SETUP LAB and WATTWISE LAB with the official `scripts/start-f1.sh` and
-`scripts/start-wattwise.sh` on `F1_PORT`/`WATTWISE_PORT` (default 8001/8002) against a throw-away database. It reports each step
-separately:
-
-* each app answers `/api/health` with HTTP 200 and the right app name (WATTWISE also with the installed SDK version);
-* the server pid owns the port;
-* both apps are healthy together;
-* the shared database is created and migrated;
-* WATTWISE keeps running after F1 stops;
-* both ports are free afterwards.
-
-A port already in use (for example by apps you are running yourself) is reported as UNAVAILABLE and that process is never touched. An exit
-trap stops anything the check started, whether it succeeds, fails or is interrupted. The first start installs each app's `.venv`; allow a
-few minutes, or raise `STARTUP_TIMEOUT` (seconds per app, default 900).
-
-```bash
-RUN_START_SMOKE=1 scripts/check-release.sh                                         # ports 8001/8002 must be free
-RUN_START_SMOKE=1 F1_PORT=18001 WATTWISE_PORT=18002 scripts/check-release.sh       # if you keep the apps running
-```
-
-## Kiro configuration
-
-The SDK's spec, six steering files, five hooks and six owner agents live in `skeleton/.kiro/`. Kiro reads `.kiro` only at the workspace
-root, so the repository root has a generated `.kiro/` too:
-
-* **Hooks:** the same five hooks, matching only files under `skeleton/`.
-* **Agents:** the same six agents, with `skeleton/`-prefixed paths. They load the SDK steering through `resources`.
-* **Steering:** one file, `trialforge-sdk.md`, that pulls in the SDK steering only when you work on `skeleton/` files.
-
-Ownership is defined once, in `skeleton/.kiro/ownership.json`. After editing it, run `python scripts/sync_kiro_config.py`.
-`tests/test_kiro_config.py` fails if either copy drifts, if an SDK file has no owner or two owners, or if a hook matcher stops matching the
-legacy patterns. [`skeleton/.kiro/agents/README.md`](skeleton/.kiro/agents/README.md) has the ownership map, the handoff protocol and the
-multi-agent test results, including what can only be confirmed inside the Kiro IDE.
-
-## Manual acceptance gates
-
-These need you, your data or your bill. The code prepares them but cannot complete them truthfully:
-
-* **WATTWISE:** import a real smart-meter export (7–30 days, 15/30-minute intervals; supply a sample header if the format is not recognised);
-  enter your real tariff and household/EV parameters; compare the computed cost of a billed period with the bill; run a recommended schedule at
-  home and import those readings to the run before claiming a saving.
-
-## Limitations
-
-SQLite only (one file, WAL; fine for one user and two app processes, not a shared server); no authentication (out of scope); single-process
-servers; the household model is deliberately simple; Speed Dreams results describe the simulator's model only and the synthetic model is invented; tariff and meter
-formats are generic until configured from your own bill and export; statistical limits are those of the SDK (`skeleton/docs/limitations.md`).
-
-## Layout
-
-```
-db/                 root database package (models, migrations, engine, app scoping)
-data/trialforge.db  the database (created on first start; not committed)
-scripts/            start scripts, release check, legacy migration
-tests/              root tests (database, migrations, scoping, start scripts, legacy migration)
-skeleton/           the TRIALFORGE SDK (frozen) and its docs
-f1-setup-lab/       F1 SETUP LAB (setup engineering on the synthetic model and Speed Dreams)
-wattwise-lab/       WATTWISE LAB
-```
+See [Limitations](docs/limitations.md) before relying on the SDK for anything important.

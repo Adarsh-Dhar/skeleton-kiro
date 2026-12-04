@@ -47,7 +47,7 @@ def shot(page, name):
 
 
 def configure_household(page):
-    """Enter a tariff, an EV, an appliance and the always-on load through the Household setup form (test inputs)."""
+    """Enter a tariff, an EV, an appliance, the always-on load and a daily budget through the Household setup form (test inputs)."""
     page.click("#nav a[data-nav=household]")
     page.wait_for_selector("#tname")
     assert "Configuration required" in page.inner_text("#ready")
@@ -85,6 +85,7 @@ def configure_household(page):
     page.fill("#apps tr[data-a='0'] [data-f=duration_h]", "1.5")
     page.fill("#apps tr[data-a='0'] [data-f=fixed_start]", "19:00")
     page.fill("#base", "0.3")
+    page.fill("#daily-budget", "12.5")
     assert not page.is_hidden("#hdirty")  # unsaved edits are announced
     page.click("#hsave")
     page.wait_for_selector("#toast.ok")
@@ -117,6 +118,7 @@ def test_whole_workflow_without_touching_the_terminal(page):
     s = hh["settings"]
     assert s["ev"]["plug_in_hour"] == 18.5 and s["ev"]["source"]["verification"] == "user_supplied" and s["charger_power_kw"] == 7.2
     assert s["appliances"][0]["source"]["source_name"] == "household owner" and s["base_load_source"]["source_type"] == "user_provided"
+    assert s["daily_budget"] == 12.5
     t = page.evaluate("fetch('/api/tariffs').then(r => r.json())")[0]
     assert t["source"]["document"] == "bill for test month" and t["currency"] == "INR"
 
@@ -124,6 +126,7 @@ def test_whole_workflow_without_touching_the_terminal(page):
     page.click("#nav a[data-nav=dash]")
     page.wait_for_selector("#day svg.chart")
     assert "Projected from your inputs" in page.inner_text("#day")
+    assert "daily budget 12.50" in page.inner_text("#day")
 
     # 3. schedule simulator: moving a slider re-prices the day
     page.click("a.btn:has-text('Try a schedule')")

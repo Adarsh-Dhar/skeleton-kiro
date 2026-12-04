@@ -67,11 +67,24 @@ def test_status_unavailable_has_one_reason_empty_lists_and_blocks_speed_dreams(b
     assert broken.post("/api/experiments", json={"name": "still works", "mode": "synthetic"}).status_code == 422
 
 
+class _RunsFailRunner(FakeRunner):
+    """Every run fails with exit 3 except the baseline preflight, which must pass for runs to start."""
+
+    async def wait(self, handle):
+        if handle.run_dir.name == "baseline":
+            code, self.exit_code = self.exit_code, 0
+            try:
+                return await super().wait(handle)
+            finally:
+                self.exit_code = code
+        return await super().wait(handle)
+
+
 def test_failed_run_row_has_reason_and_diagnostics_link(tmp_path, db_path, monkeypatch):
     from conftest import wait_done
 
     monkeypatch.delenv("SPEED_DREAMS_BIN", raising=False)
-    lab = LabService(db_path, data_dir=str(tmp_path), speed_dreams_runner=FakeRunner(exit_code=3), speed_dreams_datadir=make_datadir(tmp_path),
+    lab = LabService(db_path, data_dir=str(tmp_path), speed_dreams_runner=_RunsFailRunner(exit_code=3), speed_dreams_datadir=make_datadir(tmp_path),
                      speed_dreams_executable=_exe(tmp_path / "sd"))  # fmt: skip
     with TestClient(create_app(db_path, lab_factory=lambda: lab)) as c:
         body = {**SD, "simulator": {"max_retries": 0, "latency_seconds": 0.0}, "design": SD["design"]}

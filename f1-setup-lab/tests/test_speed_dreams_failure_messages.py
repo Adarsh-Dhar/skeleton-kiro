@@ -127,8 +127,10 @@ async def test_7_10_missing_result_names_expected_path_and_is_not_retryable(tmp_
     with pytest.raises(AdapterError) as exc:
         await adapter.execute_run(_ctx("r10"))
     run_dir = adapter.run_directory("exp", "r10")
-    assert str(exc.value) == f"result file not found, expected {expected_result_path(run_dir)}"
-    assert getattr(exc.value, "retryable", False) is False
+    msg = str(exc.value)
+    assert msg.startswith(f"result file not found, expected {expected_result_path(run_dir)}")
+    assert "; last output:\n" in msg and "Fake session" in msg
+    assert exc.value.retryable is False
 
 
 async def test_7_11_unparseable_result_names_file_and_first_error(tmp_path: Path) -> None:

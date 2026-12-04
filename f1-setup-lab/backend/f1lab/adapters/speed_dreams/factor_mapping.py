@@ -86,12 +86,18 @@ class FactorSpec:
     ``sections[0]`` is the section of the factor's one ParameterRef. Further sections are the car's other
     corners that receive the same value when the Setup_File is written (design: one value for the four
     wheels or springs), so the factor still has exactly one parameter.
+
+    ``experimental`` is False for fixed vehicle properties (mass, drag and lift coefficients): the car's
+    Setup_File accepts values for them, but they are not setup adjustments, so they may be written and read
+    yet must never become experiment factors — their category-declared ranges (e.g. mass 200-15000 kg)
+    produce configurations the engine cannot run.
     """
 
     name: str
     sections: tuple[str, ...]
     attribute: str
     app_unit: str
+    experimental: bool = True
 
 
 _WHEELS = ("Front Right Wheel", "Front Left Wheel", "Rear Right Wheel", "Rear Left Wheel")
@@ -108,10 +114,10 @@ MAPPED_FACTOR_SPECS: tuple[FactorSpec, ...] = (
 
 # Optional extra factors (Requirement 5.6); included in an experiment only when the user selects them.
 DISCOVERED_PARAMETER_SPECS: tuple[FactorSpec, ...] = (
-    FactorSpec("front_clift", ("Aerodynamics",), "front Clift", NO_UNIT),
-    FactorSpec("rear_clift", ("Aerodynamics",), "rear Clift", NO_UNIT),
-    FactorSpec("cx", ("Aerodynamics",), "Cx", NO_UNIT),
-    FactorSpec("mass", ("Car",), "mass", "kg"),
+    FactorSpec("front_clift", ("Aerodynamics",), "front Clift", NO_UNIT, experimental=False),
+    FactorSpec("rear_clift", ("Aerodynamics",), "rear Clift", NO_UNIT, experimental=False),
+    FactorSpec("cx", ("Aerodynamics",), "Cx", NO_UNIT, experimental=False),
+    FactorSpec("mass", ("Car",), "mass", "kg", experimental=False),
     FactorSpec("brake_balance", ("Brake System",), "front-rear brake repartition", NO_UNIT),
     FactorSpec("front_ride_height", ("Front Right Wheel", "Front Left Wheel"), "ride height", "mm"),
     FactorSpec("rear_ride_height", ("Rear Right Wheel", "Rear Left Wheel"), "ride height", "mm"),

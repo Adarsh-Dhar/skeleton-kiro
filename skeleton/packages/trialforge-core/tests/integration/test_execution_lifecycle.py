@@ -160,6 +160,14 @@ async def test_non_retryable_adapter_is_executed_exactly_once():
     assert res.runs[0].attempts == 1 and a.calls[res.runs[0].run_id] == 1 and res.runs[0].status == RunStatus.FAILED
 
 
+async def test_error_marked_not_retryable_fails_without_retrying():
+    a = ScriptedAdapter("a", no_retry_fail=True)
+    res = await svc(a).run(basic_spec(2, execution=ExecutionPolicy(max_retries=5)))
+    assert res.status == ExperimentStatus.FAILED
+    assert all(r.status == RunStatus.FAILED and r.attempts == 1 for r in res.runs)
+    assert all(v == 1 for v in a.calls.values()) and "deterministic failure" in res.runs[0].error
+
+
 async def test_execute_is_idempotent_no_duplicate_adapter_calls_or_measurements():
     a = ScriptedAdapter("a")
     s = svc(a)

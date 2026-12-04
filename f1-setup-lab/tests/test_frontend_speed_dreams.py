@@ -217,7 +217,8 @@ def test_selecting_a_car_loads_its_actual_adjustable_parameters(page):
     extras = page.locator("[data-extra]").all()
     assert len(extras) >= 1
     names = [e.get_attribute("data-extra") for e in extras]
-    assert "front_clift" in names and "rear_clift" in names
+    assert "brake_balance" in names and "front_ride_height" in names
+    assert "mass" not in names and "front_clift" not in names  # fixed vehicle properties are not offered
     select_all = page.locator("#sd-extra-all")
     assert select_all.is_visible() and not select_all.is_checked()
     select_all.check()

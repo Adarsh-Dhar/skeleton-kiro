@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 from trialforge import (
     AdapterRegistry,
+    ExecutionContext,
     ExecutionPolicy,
     ExperimentResult,
     ExperimentService,
@@ -62,6 +63,7 @@ DEFAULT_MAX_EXPERIMENT_SECONDS = 3600  # design decision 4: a setting, set from 
 SPEED_DREAMS_MODE = "speed_dreams"
 STARTUP_PROBE_SECONDS = 5.0  # Requirement 9.3: the background check delays startup by at most this long
 _SD_APP_UNITS = {s.name: s.app_unit for s in (*MAPPED_FACTOR_SPECS, *DISCOVERED_PARAMETER_SPECS)}
+_DISC_SPECS = {s.name: s for s in DISCOVERED_PARAMETER_SPECS}
 log = logging.getLogger("f1lab.lab")
 GENERATORS = {4: ["D=ABC"], 3: ["C=AB"]}  # half fractions of the enabled factors (resolution IV and III)
 _GEN_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -226,6 +228,7 @@ class LabService:
         self.simulator_status: SimulatorStatus | None = None  # cached last probe result (Requirements 9.2, 9.3, 9.4)
         self._probe_task: asyncio.Task | None = None
         self._sd_adapters: list[SpeedDreamsAdapter] = []
+        self._preflighted: set[str] = set()  # experiments whose baseline simulation already passed
         self._extra_tasks: dict[str, asyncio.Task] = {}  # experiment id -> live Run-extra controller
         self._extra_cancel: set[str] = set()  # extension ids whose cancellation was requested
         env_max = os.environ.get(ENV_MAX_EXPERIMENT_SECONDS, "").strip()
@@ -327,7 +330,8 @@ class LabService:
         return {
             "car": car,
             "mapped": {name: entry(ref, name) for name, ref in fm.mapped_factors(car).items() if adjustable(name, ref)},
-            "discovered": {name: entry(ref, name) for name, ref in fm.discovered_parameters(car).items() if adjustable(name, ref)},
+            "discovered": {name: entry(ref, name) for name, ref in fm.discovered_parameters(car).items()
+                           if adjustable(name, ref) and _DISC_SPECS[name].experimental},
         }  # fmt: skip
 
     def run_diagnostics(self, exp_id: str, run_id: str) -> dict[str, Any]:
@@ -455,6 +459,8 @@ class LabService:
             ref = discovered.get(name)
             if ref is None:
                 raise ValueError(f"car '{opts['car']}' has no discovered parameter '{name}' that can be used as a factor")
+            if not _DISC_SPECS[name].experimental:
+                raise ValueError(f"'{name}' is a fixed vehicle property of car '{opts['car']}', not an adjustable setup parameter")
             lo, hi = (from_sim_unit(v, _SD_APP_UNITS[name], ref.unit) for v in (ref.min, ref.max))
             if not lo < hi:
                 raise ValueError(f"car '{opts['car']}': discovered parameter '{name}' is not adjustable (range [{lo}, {hi}])")
@@ -632,11 +638,12 @@ class LabService:
         return [self._run_row(r, self._provenance(res)) for r in res.runs]
 
     # ------------------------------------------------------------------ execution
-    def execute(self, exp_id: str) -> dict:
+    async def execute(self, exp_id: str) -> dict:
         res = self._result(exp_id)
         if not any(r.status in (RunStatus.QUEUED, RunStatus.CREATED) for r in res.runs):
             raise Conflict("no queued runs to execute")
         self._register_adapter(res.spec)
+        await self._preflight(exp_id)
         self.runner.submit(exp_id)
         return {"started": True, "queued": sum(r.status == RunStatus.QUEUED for r in res.runs)}
 
@@ -645,7 +652,7 @@ class LabService:
         res = await self.svc.cancel(exp_id)
         return self._summary(res)
 
-    def retry_failed(self, exp_id: str) -> dict:
+    async def retry_failed(self, exp_id: str) -> dict:
         res = self._result(exp_id)
         failed = [r for r in res.runs if r.status == RunStatus.FAILED]
         if not failed:
@@ -653,8 +660,62 @@ class LabService:
         for r in failed:
             self.svc.retry_run(exp_id, r.run_id)
         self._register_adapter(res.spec)
+        await self._preflight(exp_id)
         self.runner.submit(exp_id)
         return {"retried": len(failed)}
+
+    # ------------------------------------------------------------------ preflight
+    def _stock_configuration(self, spec: ExperimentSpec) -> dict[str, float]:
+        """Every experiment factor at the car's own stock value, in app units (the known-good setup)."""
+        fm = FactorMapping(self._resolve_speed_dreams_datadir())
+        car = spec.metadata["car"]
+        return fm.read_setup_file(car, fm.setup_path(car), factors=[f.name for f in spec.factors])
+
+    async def _preflight(self, exp_id: str) -> None:
+        """Refuse to spend simulation budget on a design that cannot run.
+
+        Two gates, cheapest first: every queued configuration must pass the adapter's own validation,
+        and — once per experiment — one baseline simulation with the car's stock setup must produce a
+        parseable result, proving the engine, track, robot and result pipeline all work. A failure raises
+        ``Conflict`` before any run is submitted.
+        """
+        res = self._result(exp_id)
+        if mode_of(res.spec) != SPEED_DREAMS_MODE:
+            return
+        self._register_adapter(res.spec)
+        name, adapter = self.registry.select(res.spec)
+        pending = [r for r in res.runs if r.status in (RunStatus.QUEUED, RunStatus.CREATED)]
+        if not pending:
+            return
+        bad = []
+        for r in pending:
+            try:
+                await adapter.validate(dict(r.configuration))
+            except Exception as exc:  # noqa: BLE001 - report every offender, not just the first
+                bad.append(f"{r.run_id}: {exc}")
+        if bad:
+            shown = "; ".join(bad[:5]) + (f"; ... and {len(bad) - 5} more" if len(bad) > 5 else "")
+            raise Conflict(f"preflight rejected {len(bad)} of {len(pending)} queued configuration(s): {shown}")
+        if exp_id in self._preflighted:
+            return
+        # The baseline gets one retry so a transient engine fault does not block the whole experiment;
+        # a deterministic failure (bad installation, unwritable setup) still stops here, before any run.
+        last_exc: Exception | None = None
+        for attempt in (1, 2):
+            ctx = ExecutionContext(
+                experiment_id=exp_id, run_id="baseline", configuration=self._stock_configuration(res.spec),
+                metadata={"requested_metrics": sorted(m.metric for m in res.spec.measurement_definitions)},
+                adapter_name=name, attempt=attempt, idempotency_key=f"baseline-{exp_id}", random_seed=res.spec.random_seed,
+            )  # fmt: skip
+            try:
+                await adapter.execute_run(ctx)
+                last_exc = None
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+        if last_exc is not None:
+            raise Conflict(f"baseline preflight simulation failed: {type(last_exc).__name__}: {last_exc}") from last_exc
+        self._preflighted.add(exp_id)
 
     # ------------------------------------------------------------------ analysis & optimisation
     def _completed(self, exp_id: str) -> ExperimentResult:

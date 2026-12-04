@@ -33,7 +33,7 @@
   "run monitor": [
     "tests/test_api_workflow.py::test_complete_screening_run_reports_lap_and_top_speed",
     "tests/test_api_workflow.py::test_second_execute_is_rejected_and_nothing_is_duplicated",
-    "tests/test_api_workflow.py::test_failed_runs_fail_visibly_and_explicit_retry_recovers",
+    "tests/test_api_workflow.py::test_preflight_blocks_execution_while_engine_fails_and_recovers",
     "tests/test_api_workflow.py::test_automatic_retries_absorb_transient_faults",
     "tests/test_api_workflow.py::test_cancel_stops_remaining_runs",
     "tests/test_api_workflow.py::test_interrupted_runs_are_recovered_after_a_crash",

@@ -20,7 +20,7 @@ from trialforge.models.core import Factor, Run
 from f1lab.api.app import create_app
 from f1lab.services import sufficiency
 
-K5 = {"extra_parameters": ["front_clift", "rear_clift", "cx"]}  # 2 mapped + 3 discovered = 5 factors
+K5 = {"extra_parameters": ["brake_balance", "front_ride_height", "rear_ride_height"]}  # 2 mapped + 3 discovered = 5 factors
 FF16 = {"method": "random", "n_runs": 16, "run_budget": 48, "seed": 1}
 
 

@@ -18,7 +18,7 @@ from sd_fake import ScriptedRunner
 from f1lab.api.app import create_app
 
 K2 = {"extra_parameters": []}
-K3 = {"extra_parameters": ["front_clift"]}  # sc-cavallo-360: 2 mapped + 1 discovered factor
+K3 = {"extra_parameters": ["brake_balance"]}  # sc-cavallo-360: 2 mapped + 1 discovered factor
 
 
 def _sd_client(tmp_path, db_path, runner=None):
@@ -70,7 +70,7 @@ def test_three_factors_use_a_resolution_iii_fractional_factorial(make_experiment
     d = make_experiment(design={"method": "fractional_factorial", "replicates": 1, "center_points": 0, "run_budget": 40}, **K3)
     g = d["design"]
     assert g["method"] == "fractional_factorial" and (g["k"], g["p"], g["resolution"]) == (3, 1, 3)
-    assert "front_clift" in d["runs"][0]["configuration"]
+    assert "brake_balance" in d["runs"][0]["configuration"]
 
 
 def test_fractional_factorial_needs_at_least_three_factors(client):
@@ -93,7 +93,7 @@ def test_box_behnken_needs_three_factors_and_two_factor_ccd_is_allowed(make_expe
     two = {"design": {"method": "box_behnken", "run_budget": 40}}
     r = client.post("/api/experiments", json={**SD_SESSION, "name": "x", **two})
     assert r.status_code == 422 and "3 to 5 factors" in r.text
-    three = client.post("/api/experiments", json={**SD_SESSION, "name": "x", "extra_parameters": ["front_clift"],
+    three = client.post("/api/experiments", json={**SD_SESSION, "name": "x", "extra_parameters": ["brake_balance"],
                                                  "design": {"method": "box_behnken", "run_budget": 40}})
     assert three.status_code == 201 and three.json()["runs_total"] == 14
     ccd = client.post("/api/experiments", json={**SD_SESSION, "name": "y", "design": {"method": "central_composite", "run_budget": 40}})
@@ -142,21 +142,20 @@ def test_second_execute_is_rejected_and_nothing_is_duplicated(run_experiment, cl
     assert len(client.get(f"/api/experiments/{d['id']}/runs").json()) == 18
 
 
-def test_failed_runs_fail_visibly_and_explicit_retry_recovers(tmp_path, db_path):
+def test_preflight_blocks_execution_while_engine_fails_and_recovers(tmp_path, db_path):
     runner = ScriptedRunner(fail_all=True)
     with _sd_client(tmp_path, db_path, runner=runner)[0] as c:
         d = c.post("/api/experiments", json={**SD_SESSION, "name": "flaky", "simulator": {"max_retries": 0},
                                              "design": {"method": "ofat", "replicates": 1}}).json()
-        c.post(f"/api/experiments/{d['id']}/execute")
-        f = wait_done(c, d["id"])
-        assert f["status"] == "failed" and f["counts"]["failed"] == f["runs_total"] > 0
-        assert all("status 3" in (r["error"] or "") for r in f["runs"])
+        # the baseline preflight fails, so no run is submitted and nothing is marked failed
+        assert c.post(f"/api/experiments/{d['id']}/execute").status_code == 409
+        f = c.get(f"/api/experiments/{d['id']}").json()
+        assert f["counts"]["queued"] == f["runs_total"] and f["counts"]["failed"] == 0
         assert c.post(f"/api/experiments/{d['id']}/analysis", json={}).status_code == 409  # nothing to analyse yet
-        assert c.post(f"/api/experiments/{d['id']}/execute").status_code == 409  # failed runs never retry implicitly
         runner.fail_all = False  # the simulator works again
-        assert c.post(f"/api/experiments/{d['id']}/retry").status_code == 202
+        assert c.post(f"/api/experiments/{d['id']}/execute").status_code == 202
         ok = wait_done(c, d["id"])
-        assert ok["status"] == "completed" and all(r["attempts"] == 2 for r in ok["runs"])
+        assert ok["status"] == "completed" and all(r["attempts"] == 1 for r in ok["runs"])
         assert c.post(f"/api/experiments/{d['id']}/retry").status_code == 409
 
 
@@ -336,7 +335,7 @@ async def test_interrupted_runs_are_recovered_after_a_crash(db_path, tmp_path):
     runner = ScriptedRunner(delay_s=30.0)
     lab = make_sd_lab(tmp_path, db_path, runner=runner)
     d = lab.create(ExperimentRequest(**SD_SESSION, name="crash", design={"method": "ofat", "replicates": 1}))
-    lab.execute(d["id"])
+    await lab.execute(d["id"])
     await asyncio.sleep(0.5)
     assert lab.detail(d["id"])["counts"]["running"] > 0
     for t in lab.runner._tasks.values():  # simulate process death mid-run
@@ -348,7 +347,7 @@ async def test_interrupted_runs_are_recovered_after_a_crash(db_path, tmp_path):
     actions = await lab2.startup()
     stuck = lab.detail(d["id"])["counts"]["running"] + lab.detail(d["id"])["counts"]["queued"]
     assert stuck > 0
-    lab2.execute(d["id"])
+    await lab2.execute(d["id"])
     await lab2.runner.wait(d["id"])
     final = lab2.detail(d["id"])
     assert final["counts"]["completed"] == final["runs_total"] and len(final["runs"]) == d["runs_total"]

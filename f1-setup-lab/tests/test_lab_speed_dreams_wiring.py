@@ -98,7 +98,7 @@ def test_speed_dreams_experiment_runs_through_background_runner(lab):
     lab.create(request(experiment_id="sd-run"))
 
     async def main():
-        lab.execute("sd-run")
+        await lab.execute("sd-run")
         end = time.time() + 60
         while time.time() < end:
             c = lab.detail("sd-run")["counts"]

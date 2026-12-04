@@ -163,6 +163,9 @@ async function viewHousehold() {
       ${HH.baseline_import_id ? `<div class="note info">Using the measured profile of meter import <b>${esc(HH.baseline_import_id)}</b> (set on <a href="#/usage">Meter data</a>). The value below is only used without it.</div>` : '<p class="hint">Best: import your meter readings on <a href="#/usage">Meter data</a> and use them as the baseline. Otherwise enter your measured always-on load.</p>'}
       <div class="field"><label for="base">Always-on load (kW)</label><input id="base" type="number" step="0.01" min="0" max="5" value="${val(HH.base_load_kw)}" placeholder="measured, e.g. night-time meter reading"></div>
       <div id="bsrcwrap">${Sources.srcFields('bsrc', HH.base_load_source || null, 'base_load')}</div></div>
+    <div class="panel" id="budgetpanel"><h2>Daily budget</h2>
+      <div class="field"><label for="daily-budget">Daily budget</label><input id="daily-budget" type="number" step="0.01" min="0" max="10000" value="${val(HH.daily_budget)}" placeholder="optional"></div>
+      <p class="hint">Optional. Enter it in the tariff's currency; the Overview cost gauge uses it as the daily target. Leave empty for no budget.</p></div>
     <div class="note" id="hdirty" role="status" hidden>Unsaved changes: press <b>Save household settings</b> or they are lost on reload.</div>
     <div id="hsave-why"></div>
     <button type="button" class="btn primary" id="hsave" style="width:100%;padding:12px">Save household settings</button>
@@ -241,6 +244,8 @@ async function viewHousehold() {
     if (!apps.some((a, i) => a.flexible && appRowOk(a, i)) && $('#noev').checked) probs.push('add at least one appliance you can move, or configure your EV');
     if (!evOk()) probs.push('the EV needs battery, efficiency, charge levels, plug-in and departure times, charger capacity and sources');
     if (optVal('#base') !== null && !srcOk('bsrc')) probs.push('the always-on load needs a source');
+    const budget = optVal('#daily-budget');
+    if (budget !== null && (!Number.isFinite(budget) || budget < 0 || budget > 10000)) probs.push('the daily budget must be a number from 0 to 10,000');
     return probs;
   };
   const saveBtnState = () => {
@@ -253,7 +258,7 @@ async function viewHousehold() {
   };
   const householdPayload = () => {
     const noEv = $('#noev').checked, base = optVal('#base'), charger = optVal('#ev-charger');
-    return { tariff_id: HH.tariff_id || null, baseline_import_id: HH.baseline_import_id || null, appliances: readApps(),
+    return { tariff_id: HH.tariff_id || null, baseline_import_id: HH.baseline_import_id || null, appliances: readApps(), daily_budget: optVal('#daily-budget'),
       base_load_kw: base, base_load_source: base === null ? null : Sources.readSrc('bsrc'),
       ev: noEv ? null : { battery_kwh: optVal('#ev-bat'), efficiency: optVal('#ev-eff'), initial_soc_pct: optVal('#ev-init'), desired_charge_pct: optVal('#ev-want'),
         plug_in_hour: $('#ev-plug').value ? toHours($('#ev-plug').value) : null, departure_hour: $('#ev-dep').value ? toHours($('#ev-dep').value) : null,
@@ -272,7 +277,7 @@ async function viewHousehold() {
   // Household edits are stored when you press Save (the server validates first); until then the form shows it is unsaved
   let dirty = false;
   const markDirty = (on) => { dirty = on; $('#hdirty').hidden = !on; saveBtnState(); if (on) queueAutoSave(); };
-  ['#evpanel', '#apppanel', '#basepanel'].forEach((sel) => { $(sel).addEventListener('input', () => markDirty(true)); $(sel).addEventListener('change', () => markDirty(true)); });
+  ['#evpanel', '#apppanel', '#basepanel', '#budgetpanel'].forEach((sel) => { $(sel).addEventListener('input', () => markDirty(true)); $(sel).addEventListener('change', () => markDirty(true)); });
   $('#noev')?.addEventListener('change', saveBtnState); saveBtnState();
   window.onbeforeunload = () => (dirty && $('#hsave') ? 'Unsaved household changes' : undefined);
   $('#adda').addEventListener('click', () => {

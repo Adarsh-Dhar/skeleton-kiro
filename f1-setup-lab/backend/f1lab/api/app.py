@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -214,8 +215,9 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
         return lab.run_diagnostics(exp_id, run_id)
 
     @app.post("/api/experiments/{exp_id}/execute", status_code=202)
-    async def execute(exp_id: str):  # async: the SDK's background runner needs the running event loop
-        return lab.execute(exp_id)
+    async def execute(exp_id: str):  # async: preflight runs a baseline simulation on the running loop
+        result = lab.execute(exp_id)
+        return await result if inspect.isawaitable(result) else result
 
     @app.post("/api/experiments/{exp_id}/cancel")
     async def cancel(exp_id: str):
@@ -227,7 +229,8 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
 
     @app.post("/api/experiments/{exp_id}/retry", status_code=202)
     async def retry(exp_id: str):
-        return lab.retry_failed(exp_id)
+        result = lab.retry_failed(exp_id)
+        return await result if inspect.isawaitable(result) else result
 
     # ------------------------------------------------------------ analysis / optimisation
     @app.post("/api/experiments/{exp_id}/analysis")

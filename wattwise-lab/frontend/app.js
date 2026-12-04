@@ -173,7 +173,7 @@ function openQuickSetup() {
       ev.preventDefault();
       const err = $(`#${uid}-err`, bg); err.innerHTML = '';
       const missing = new Set((HSTATE?.readiness?.missing || []).map((m) => m.field));
-      const next = { tariff_id: HH.tariff_id || null, baseline_import_id: HH.baseline_import_id || null, ev: HH.ev || null,
+      const next = { tariff_id: HH.tariff_id || null, baseline_import_id: HH.baseline_import_id || null, ev: HH.ev || null, daily_budget: HH.daily_budget ?? null,
         charger_power_kw: HH.charger_power_kw ?? null, charger_source: HH.charger_source || null,
         appliances: HH.appliances || [], base_load_kw: HH.base_load_kw ?? null, base_load_source: HH.base_load_source || null };
       if (missing.has('tariff_id')) {
@@ -371,8 +371,10 @@ async function viewDashboard() {
   const renderCost = () => {
     const el = $('#day'); if (!el) return;
     const m = dashDay?.metrics;
-    const gauge = dashDay ? Charts.gauge({ value: m.energy_cost, max: m.energy_cost ? m.energy_cost * 1.6 : 1, valueText: money(m.energy_cost), caption: 'Projected day cost',
-      rows: [{ label: 'Budget', value: 'not set' }, { label: 'Usage', value: `${money(m.energy_cost)} per day` }], color: 'var(--accent)', width: 250, height: 210, label: 'projected daily cost gauge' })
+    const budget = HH?.daily_budget;
+    const hasBudget = Number.isFinite(budget) && budget >= 0;
+    const gauge = dashDay ? Charts.gauge({ value: m.energy_cost, max: hasBudget ? Math.max(budget, m.energy_cost || 0) : (m.energy_cost ? m.energy_cost * 1.6 : 1), valueText: money(m.energy_cost), caption: 'Projected day cost',
+      rows: [{ label: 'Budget', value: hasBudget ? money(budget) : 'not set' }, { label: 'Usage', value: `${money(m.energy_cost)} per day` }], color: 'var(--accent)', width: 250, height: 210, label: 'projected daily cost gauge' })
       : notReady('The cost card');
     const days = meterDays(dashMeter?.summary), bars = usageBars(days, costRange, costMode);
     costSel = Math.min(costSel, Math.max(0, bars.length - 1));
@@ -382,7 +384,7 @@ async function viewDashboard() {
     const chart = days.length ? Charts.stackedBars({ bars: bars.map((b, i) => ({ ...b, selected: i === costSel })), selected: costSel, width: 520, height: 280, unit: 'kWh', xLabel: costMode === 'daily' ? 'day' : costMode,
       legend: costMode === 'daily' ? [{ label: 'measured energy', colour: 'var(--accent)' }] : [{ label: 'complete days', colour: 'var(--accent)' }, { label: 'partial days', colour: 'var(--amber)' }], label: 'measured daily energy' })
       : `<div class="empty"><h2>No measured days yet</h2><p>Weekly and monthly bars need an imported meter file. The gauge still shows the projected day from your household inputs.</p><a class="btn" href="#/usage">Import meter data</a></div>`;
-    el.innerHTML = `<div class="cost-split"><div class="cost-gauge">${gauge}<p class="hint">${dashDay ? 'Projected from your inputs; no daily budget is configured.' : 'Configure the household to project a day.'}</p></div>
+    el.innerHTML = `<div class="cost-split"><div class="cost-gauge">${gauge}<p class="hint">${dashDay ? `Projected from your inputs; ${hasBudget ? `daily budget ${money(budget)}.` : 'no daily budget is configured.'} <a href="#/household">Household setup</a>` : 'Configure the household to project a day.'}</p></div>
       <div class="cost-right"><h3>Measured usage</h3>${controls}<div id="cost-chart">${chart}</div><div id="cost-detail">${barDetail(selected)}</div></div></div>`;
     $('#cost-range')?.addEventListener('change', (e) => { costRange = e.target.value; costSel = 0; renderCost(); });
     $('#cost-weekly')?.addEventListener('change', (e) => { costMode = e.target.checked ? 'weekly' : (costMode === 'weekly' ? 'daily' : costMode); if (e.target.checked) $('#cost-monthly').checked = false; costSel = 0; renderCost(); });
