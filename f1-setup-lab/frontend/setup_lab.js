@@ -65,7 +65,7 @@ function bindSimStatus() {
   });
 }
 /* ---------------------------------------------------------- setup tools */
-/* Calibration, repeatability and safe-range profiles for the selected car (dashboard panel). */
+/* Calibration, repeatability, safe-range profiles and their approval workflow (dashboard panel). */
 function setupToolsPanel() {
   const cars = META?.session_options?.cars || [];
   return `<div class="panel" id="setup-tools"><div class="row"><h2 style="margin:0">Setup tools</h2><div class="spacer"></div>
@@ -73,36 +73,125 @@ function setupToolsPanel() {
     <div class="row" style="margin-top:8px">
       <button class="btn small" id="st-calib">Calibrate parameters</button>
       <button class="btn small" id="st-rep">Repeatability &times;5</button>
+      <button class="btn small" id="st-profile-reload">Reload safe ranges</button>
       <span class="dim" id="st-status"></span></div>
-    <div id="st-out"></div></div>`;
+    <div id="st-out"></div>
+    <div id="st-profile"></div></div>`;
+}
+function calibrationStepsTable(s) {
+  const rows = (s.steps || []).map((st) => {
+    const what = st.kind === 'baseline' ? 'stock baseline'
+      : st.kind === 'repeat' ? 'repeat'
+      : `${esc(label(st.parameter || ''))} ${st.bound === 'low' ? 'low' : 'high'}`;
+    const val = st.parameter && st.configuration ? fmt(st.configuration[st.parameter], 3) : '';
+    return `<tr><td class="mono dim">${esc(st.run_id)}</td><td>${what}</td><td class="num">${val}</td>
+      <td>${statusChip(st.status || 'queued')}</td>
+      <td class="num">${st.best_lap_time != null ? fmt(st.best_lap_time, 3) + ' s' : ''}</td>
+      <td class="num">${(st.lap_times || []).length ? st.lap_times.length + ' lap(s)' : ''}</td>
+      <td class="dim">${st.error ? esc(String(st.error).slice(0, 80)) : ''}</td></tr>`;
+  }).join('');
+  return `<div style="overflow:auto;max-height:320px"><table><thead><tr><th>Run</th><th>Step</th><th class="num">Value</th><th>Status</th><th class="num">Best lap</th><th class="num">Laps</th><th>Error</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function proposalTable(p) {
+  const params = Object.entries(p.parameters || {});
+  if (!params.length) return '<p class="hint">No calibrated parameters to propose.</p>';
+  return `<h3 style="margin:14px 0 4px">Proposed safe ranges <span class="dim">— review each bound, then save as the car's profile</span></h3>
+  <div style="overflow:auto"><table><thead><tr><th>Parameter</th><th class="num">Tested low &rarr; high</th><th class="num">Low &Delta;</th><th class="num">High &Delta;</th><th class="num">Safe min</th><th class="num">Safe max</th><th>Unit</th><th>Use</th></tr></thead><tbody>
+  ${params.map(([name, v]) => `<tr>
+    <td>${esc(label(name))}<div class="dim mono">${esc(name)}</div></td>
+    <td class="num">${v.tested_low != null ? fmt(v.tested_low, 3) : '&mdash;'} &rarr; ${v.tested_high != null ? fmt(v.tested_high, 3) : '&mdash;'}</td>
+    <td class="num ${v.low_delta != null && v.low_delta > 0.5 ? 'badc' : ''}">${v.low_delta != null ? (v.low_delta > 0 ? '+' : '') + fmt(v.low_delta, 3) + ' s' : '&mdash;'}</td>
+    <td class="num ${v.high_delta != null && v.high_delta > 0.5 ? 'badc' : ''}">${v.high_delta != null ? (v.high_delta > 0 ? '+' : '') + fmt(v.high_delta, 3) + ' s' : '&mdash;'}</td>
+    <td class="num"><input type="number" step="any" class="st-bound" data-p="${esc(name)}" data-k="safe_min" value="${v.safe_min ?? ''}" ${v.safe_min == null ? 'disabled' : ''} style="width:90px"></td>
+    <td class="num"><input type="number" step="any" class="st-bound" data-p="${esc(name)}" data-k="safe_max" value="${v.safe_max ?? ''}" ${v.safe_max == null ? 'disabled' : ''} style="width:90px"></td>
+    <td class="mono dim">${esc(v.unit || '')}</td>
+    <td><input type="checkbox" class="st-use" data-p="${esc(name)}" ${v.proposed ? 'checked' : 'disabled'}></td></tr>`).join('')}
+  </tbody></table></div>
+  <div class="row" style="margin-top:8px"><button class="btn small primary" id="st-save-profile">Save safe ranges</button>
+  <span class="dim">&Delta; = best lap at that bound minus the stock baseline${p.baseline_lap_time != null ? ` (${fmt(p.baseline_lap_time, 3)} s)` : ''}. Only parameters with two completed bounds (or one bound plus stock) get a proposal.</span></div>`;
+}
+function profileTable(view) {
+  const params = Object.entries(view.parameters || {});
+  if (!params.length) return '<p class="hint">This car has no adjustable setup parameters.</p>';
+  const profiled = params.filter(([, v]) => v.profiled).length;
+  return `<h3 style="margin:14px 0 4px">Safe ranges for ${esc(view.car_id)} <span class="dim">— ${profiled}/${params.length} parameter(s) profiled${view.profile_exists ? '' : '; no profile saved yet, experiments use the full simulator ranges'}</span></h3>
+  <div style="overflow:auto;max-height:280px"><table><thead><tr><th>Parameter</th><th class="num">Simulator range</th><th class="num">Safe range</th><th>Unit</th><th>Status</th></tr></thead><tbody>
+  ${params.map(([name, v]) => `<tr><td>${esc(v.label || label(name))}<div class="dim mono">${esc(name)}</div></td>
+    <td class="num">${fmt(v.sim_low, 3)} &ndash; ${fmt(v.sim_high, 3)}</td>
+    <td class="num">${v.profiled ? `${fmt(v.safe_low, 3)} &ndash; ${fmt(v.safe_max, 3)}` : '<span class="dim">full range</span>'}</td>
+    <td class="mono dim">${esc(v.unit || '')}</td>
+    <td>${v.profiled ? '<span class="chip completed">profiled</span>' : '<span class="chip cancelled">unprofiled</span>'}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+async function loadStProfile() {
+  const car = $('#st-car')?.value, el = $('#st-profile');
+  if (!car || !el) return;
+  try { el.innerHTML = profileTable(await api('GET', `/api/meta/setup-profiles/${encodeURIComponent(car)}`)); }
+  catch (e) { el.innerHTML = `<p class="hint">Could not load safe ranges: ${esc(e.message)}</p>`; }
 }
 function bindSetupTools() {
   const car = () => $('#st-car')?.value;
-  const show = async (path) => {
-    const s = await api('GET', path);
-    const st = $('#st-status'); if (st) st.textContent = `${s.status}${s.current ? ` (${s.current})` : ''}`;
-    const done = s.status !== 'running';
-    if (done && s.stats) {
-      const t = s.stats;
-      $('#st-out').innerHTML = `<p class="hint">${esc(s.kind || 'job')}: mean ${fmt(t.mean_lap_time, 3)} s, std ${fmt(t.std_lap_time, 3)} s, CV ${t.cv != null ? (100 * t.cv).toFixed(2) + '%' : '—'}, range ${fmt(t.min_lap_time, 3)}–${fmt(t.max_lap_time, 3)} s over ${t.runs} runs</p>`;
-    }
-    if (done) clearInterval(stPoll); else stPoll = setInterval(() => show(path).catch(() => {}), 2000);
-  };
   let stPoll = null;
-  $('#st-calib')?.addEventListener('click', async () => {
+  const stopPoll = () => { if (stPoll) { clearInterval(stPoll); stPoll = null; } };
+  const showJob = async (path, kind) => {
     try {
-      const so = META.session_options || {};
-      const r = await api('POST', '/api/meta/setup-calibration', { car: car(), track: (so.tracks || [])[0], ai_driver: (so.ai_drivers || [])[0], session_type: 'practice', laps: 3 });
-      toast('Calibration started', true); show(`/api/meta/setup-calibration/${r.job_id}`);
+      const s = await api('GET', path);
+      const st = $('#st-status'); if (st) st.textContent = `${s.status}${s.current ? ` (${s.current})` : ''}`;
+      const done = s.status !== 'running';
+      let html = '';
+      if (s.steps && s.steps.length) html += calibrationStepsTable(s);
+      if (done && s.stats) {
+        const t = s.stats;
+        html += `<p class="hint">${esc(s.kind || kind || 'job')}: mean ${fmt(t.mean_lap_time, 3)} s, std ${fmt(t.std_lap_time, 3)} s, CV ${t.cv != null ? (100 * t.cv).toFixed(2) + '%' : '—'}, range ${fmt(t.min_lap_time, 3)}–${fmt(t.max_lap_time, 3)} s over ${t.runs} runs</p>`;
+      }
+      if (done && kind === 'calibration' && s.status === 'done') {
+        try { html += proposalTable(await api('GET', `${path}/proposal`)); bindProposalSave(); }
+        catch (e) { html += `<p class="hint">No proposal: ${esc(e.message)}</p>`; }
+      }
+      const out = $('#st-out'); if (out) out.innerHTML = html;
+      if (done) { stopPoll(); if (kind === 'calibration') loadStProfile(); }
+      else stPoll = setInterval(() => showJob(path, kind).catch(() => {}), 2000);
+    } catch (e) { stopPoll(); const st = $('#st-status'); if (st) st.textContent = e.message; }
+  };
+  const startJob = async (path, body, kind) => {
+    stopPoll();
+    try {
+      const r = await api('POST', path, body);
+      toast(kind === 'calibration' ? 'Calibration started' : 'Repeatability check started', true);
+      showJob(`${path}/${r.job_id}`, kind);
     } catch (e) { toast(e.message); }
+  };
+  const bindProposalSave = () => {
+    $('#st-save-profile')?.addEventListener('click', async () => {
+      const parameters = {};
+      document.querySelectorAll('#st-out .st-use:checked').forEach((cb) => {
+        const p = cb.dataset.p;
+        const lo = document.querySelector(`.st-bound[data-p="${CSS.escape(p)}"][data-k="safe_min"]`)?.value;
+        const hi = document.querySelector(`.st-bound[data-p="${CSS.escape(p)}"][data-k="safe_max"]`)?.value;
+        if (lo !== '' && hi !== '') parameters[p] = { safe_min: parseFloat(lo), safe_max: parseFloat(hi) };
+      });
+      const names = Object.keys(parameters);
+      if (!names.length) { toast('Tick at least one parameter with both bounds filled'); return; }
+      try {
+        await api('PUT', `/api/meta/setup-profiles/${encodeURIComponent(car())}`, { parameters });
+        toast(`Safe ranges saved for ${names.length} parameter(s)`, true);
+        loadStProfile();
+      } catch (e) { toast(e.message); }
+    });
+  };
+  $('#st-car')?.addEventListener('change', () => { stopPoll(); $('#st-out').innerHTML = ''; loadStProfile(); });
+  $('#st-profile-reload')?.addEventListener('click', loadStProfile);
+  $('#st-calib')?.addEventListener('click', async () => {
+    const so = META.session_options || {};
+    await startJob('/api/meta/setup-calibration',
+      { car: car(), track: (so.tracks || [])[0], ai_driver: (so.ai_drivers || [])[0], session_type: 'practice', laps: 3 }, 'calibration');
   });
   $('#st-rep')?.addEventListener('click', async () => {
-    try {
-      const so = META.session_options || {};
-      const r = await api('POST', '/api/meta/repeatability', { car: car(), track: (so.tracks || [])[0], ai_driver: (so.ai_drivers || [])[0], session_type: 'practice', laps: 3, runs: 5 });
-      toast('Repeatability check started', true); show(`/api/meta/repeatability/${r.job_id}`);
-    } catch (e) { toast(e.message); }
+    const so = META.session_options || {};
+    await startJob('/api/meta/repeatability',
+      { car: car(), track: (so.tracks || [])[0], ai_driver: (so.ai_drivers || [])[0], session_type: 'practice', laps: 3, runs: 5 }, 'repeatability');
   });
+  loadStProfile();
 }
 /* --------------------------------------------------------------- dashboard */
 async function deleteExperiment(id, name, refresh) {
@@ -343,7 +432,24 @@ const sourceChip = (r) => r.source === 'response_surface_augmentation' ? `<span 
 async function viewRuns(id) {
   view().innerHTML = '<div id="runs-root"></div>';
   let open = null;
+  let recRunning = false;
   srcFilter = 'all';
+  const REC_LABEL = { completed: 'recovered', completed_with_infeasible_runs: 'recovered (infeasible runs kept)', partial: 'partially recovered', paused: 'paused', budget_exhausted: 'budget exhausted', cancelled: 'cancelled', failed: 'failed', interrupted: 'interrupted', running: 'recovering' };
+  const recoveryCard = (rs) => {
+    if (!rs) return '';
+    const acts = (rs.actions || []).slice(-8).reverse().map((a) =>
+      `<tr><td class="mono dim">${esc(a.run_id)}</td><td>${esc((a.failure_class || '').replaceAll('_', ' '))}</td><td>${esc(a.action.replaceAll('_', ' '))}</td><td class="dim">${a.attempts != null ? 'tries ' + a.attempts : ''}</td></tr>`).join('');
+    const sum = rs.summary ? Object.entries(rs.summary).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`).join(' · ') : '';
+    return `<div class="panel" id="rec-card"><div class="row"><div><span class="dim">Auto-recovery</span>
+      <h2 style="margin:2px 0">${esc(REC_LABEL[rs.status] || rs.status)}</h2></div><span class="spacer"></span>
+      ${rs.status === 'running' ? '<button class="btn small" id="rec-cancel">Cancel recovery</button>' : ''}</div>
+      ${rs.error ? `<div class="note">${esc(rs.error)}</div>` : ''}
+      ${sum ? `<p class="hint">Runs now: ${esc(sum)}</p>` : ''}
+      ${rs.recovery_budget ? `<p class="hint">Approved recovery budget: ${rs.recovery_budget} extra run slot(s)${rs.recovery_replacements ? ` · ${rs.recovery_replacements} used` : ''}</p>` : ''}
+      ${acts ? `<details><summary class="dim">Last actions</summary><table><thead><tr><th>Run</th><th>Failure</th><th>Action</th><th></th></tr></thead><tbody>${acts}</tbody></table></details>` : ''}
+      ${['partial', 'paused', 'budget_exhausted', 'failed', 'interrupted'].includes(rs.status) ? '<p class="hint">Unresolved failures remain — inspect run diagnostics before restarting recovery.</p>' : ''}
+      ${rs.finished_at ? `<p class="hint dim">Finished ${esc(rs.finished_at.slice(0, 19).replace('T', ' '))}</p>` : ''}</div>`;
+  };
   const draw = async () => {
     const d = await api('GET', `/api/experiments/${id}`);
     const root = $('#runs-root'); if (!root) return d;
@@ -352,7 +458,10 @@ async function viewRuns(id) {
     root.innerHTML = expHeader(d, 'runs') + `<div class="kpis"><div class="kpi"><b>${c.completed}</b><span>completed</span></div><div class="kpi"><b>${c.running}</b><span>running</span></div><div class="kpi"><b>${c.queued}</b><span>queued</span></div>
       <div class="kpi ${c.failed ? 'bad' : ''}"><b>${c.failed}</b><span>failed</span></div><div class="kpi good"><b>${d.best ? fmt(d.best.lap_time, 3) : '&mdash;'}</b><span>best feasible lap (s)</span></div></div>
       <div class="row" style="margin-bottom:12px"><button class="btn primary" id="run" ${c.queued && !c.running ? '' : 'disabled'}>Run queued</button><button class="btn" id="cancel" ${c.queued || c.running ? '' : 'disabled'}>Cancel</button>
-      <button class="btn" id="retry" ${c.failed ? '' : 'disabled'}>Retry ${c.failed} failed</button><button class="btn" id="recover" ${c.failed ? '' : 'disabled'} title="Retry transient failures, replace infeasible setups, pause on unexplained faults">Auto-recover</button><span class="spacer"></span><label class="dim" for="srcf">Show</label> <select id="srcf" style="width:auto"><option value="all" ${srcFilter === 'all' ? 'selected' : ''}>all runs</option><option value="original" ${srcFilter === 'original' ? 'selected' : ''}>original design + optimiser</option><option value="extra" ${srcFilter === 'extra' ? 'selected' : ''}>Augmentation runs only (${d.extra_runs || 0})</option></select> <a class="btn" href="/api/experiments/${esc(id)}/export/runs.csv">Export runs CSV</a></div>
+      <button class="btn" id="retry" ${c.failed ? '' : 'disabled'}>Retry ${c.failed} failed</button><button class="btn" id="recover" ${c.failed && !recRunning ? '' : 'disabled'} title="Retry transient failures, replace infeasible setups, pause on unexplained faults">Auto-recover</button>
+      <label class="dim" for="rec-budget" title="Extra run slots approved for replacements, on top of the experiment budget">+recovery runs</label> <input id="rec-budget" type="number" min="0" max="100" value="0" style="width:64px" ${c.failed && !recRunning ? '' : 'disabled'}>
+      <span class="spacer"></span><label class="dim" for="srcf">Show</label> <select id="srcf" style="width:auto"><option value="all" ${srcFilter === 'all' ? 'selected' : ''}>all runs</option><option value="original" ${srcFilter === 'original' ? 'selected' : ''}>original design + optimiser</option><option value="extra" ${srcFilter === 'extra' ? 'selected' : ''}>Augmentation runs only (${d.extra_runs || 0})</option></select> <a class="btn" href="/api/experiments/${esc(id)}/export/runs.csv">Export runs CSV</a></div>
+      <div id="rec-slot"></div>
       ${runCharts(d)}<div class="panel"><h2>Runs</h2><div style="overflow:auto;max-height:560px"><table><thead><tr><th>#</th><th>Status</th>${names.map((n) => `<th class="num">${esc(flabel(d, n))}</th>`).join('')}<th class="num">Lap (s)</th><th class="num">${esc(secondShort(d))}</th><th>Feasible</th><th class="num">Tries</th><th></th></tr></thead><tbody>
       ${d.runs.map((r) => `<tr><td class="mono">${r.order + 1}</td><td>${statusChip(r.status)}${r.status === 'running' ? ' <i class="led run"></i>' : ''}</td>${names.map((n) => `<td class="num">${fmt(r.configuration[n], 2)}</td>`).join('')}
       <td class="num">${r.outcomes.lap_time !== undefined ? fmt(r.outcomes.lap_time, 3) : ''}</td><td class="num">${r.outcomes[secondMetric(d)] !== undefined ? fmt(r.outcomes[secondMetric(d)], 1) : ''}</td>
@@ -363,14 +472,29 @@ async function viewRuns(id) {
     $('#run')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/execute`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
     $('#cancel')?.addEventListener('click', async () => { await api('POST', `/api/experiments/${id}/cancel`); draw(); });
     $('#recover')?.addEventListener('click', async () => {
-      try { await api('POST', `/api/experiments/${id}/recover`); toast('Auto-recovery started', true); poll(draw, 1500); draw(); }
+      const budget = Math.max(0, Math.min(100, parseInt($('#rec-budget')?.value, 10) || 0));
+      try { await api('POST', `/api/experiments/${id}/recover`, { recovery_budget: budget }); toast('Auto-recovery started', true); recRunning = true; poll(draw, 1200); draw(); }
       catch (e) { toast(e.message); }
     });
+    $('#rec-budget')?.addEventListener('input', (e) => { e.target.value = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0)); });
+    try {
+      const rs = await api('GET', `/api/experiments/${id}/recover/status`);
+      recRunning = rs.status === 'running';
+      const slot = $('#rec-slot'); if (slot) { slot.innerHTML = recoveryCard(rs); bindRecCancel(id); }
+      const rb = $('#rec-budget'); if (rb && !recRunning) rb.disabled = false;
+    } catch (_) { recRunning = false; const slot = $('#rec-slot'); if (slot) slot.innerHTML = ''; }
     $('#retry')?.addEventListener('click', async () => { try { await api('POST', `/api/experiments/${id}/retry`); poll(draw, 700); draw(); } catch (e) { toast(e.message); } });
     return d;
   };
+  const bindRecCancel = (expId) => {
+    $('#rec-cancel')?.addEventListener('click', async () => {
+      try { await api('POST', `/api/experiments/${expId}/recover/cancel`); toast('Recovery cancellation requested', true); }
+      catch (e) { toast(e.message); }
+      draw();
+    });
+  };
   const d = await draw();
-  poll(async () => { try { const x = await draw(); if (x.counts.running + x.counts.queued === 0) { clearInterval(pollTimer); setLed('ok', 'idle'); } } catch (_) {} }, 700);
+  poll(async () => { try { const x = await draw(); if (x.counts.running + x.counts.queued === 0 && !recRunning) { clearInterval(pollTimer); setLed('ok', 'idle'); } } catch (_) {} }, 700);
   return d;
 }
 function setLedFor(d) { setLed(d.counts.running > 0 ? 'run' : 'ok', d.counts.running > 0 ? `running ${d.counts.running}` : 'online'); }

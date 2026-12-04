@@ -38,6 +38,7 @@ from f1lab.api.schemas import (
     ExperimentRequest,
     RepeatabilityRequest,
     OptimiseRequest,
+    RecoverRequest,
     ResponseSurfaceRequest,
     RunExtraRequest,
     SetupProfileRequest,
@@ -210,6 +211,11 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
     def setup_calibration_cancel(job_id: str):
         return lab.calibration_cancel(job_id)
 
+    @app.get("/api/meta/setup-calibration/{job_id}/proposal")
+    def setup_calibration_proposal(job_id: str):
+        """Proposed safe ranges for review, derived from a finished calibration job's per-step results."""
+        return lab.calibration_proposal(job_id)
+
     @app.post("/api/meta/repeatability", status_code=202)
     async def repeatability(req: RepeatabilityRequest):
         """Start a background repeatability check: the stock setup run N times."""
@@ -272,10 +278,11 @@ def create_app(db_path: str | None = None, frontend_dir: str | None = None, lab_
         return await result if inspect.isawaitable(result) else result
 
     @app.post("/api/experiments/{exp_id}/recover", status_code=202)
-    async def recover(exp_id: str):
+    async def recover(exp_id: str, req: RecoverRequest | None = None):
         """Start the bounded auto-recovery controller: retry transient failures, replace infeasible
-        configurations, pause on unexplained simulator faults."""
-        return lab.recovery_start(exp_id)
+        configurations, pause on unexplained simulator faults. ``recovery_budget`` approves extra
+        run slots for replacements on top of the experiment's run budget."""
+        return lab.recovery_start(exp_id, req.recovery_budget if req else 0)
 
     @app.get("/api/experiments/{exp_id}/recover/status")
     def recover_status(exp_id: str):

@@ -10,6 +10,7 @@ import asyncio
 import csv
 import io
 import itertools
+import json
 import logging
 import math
 import os
@@ -38,7 +39,8 @@ from trialforge import (
 )
 from trialforge.designer import classical as _cl
 from trialforge.errors import ValidationError as TFValidationError
-from trialforge.persistence.repository import is_extension_run, spec_hash
+from trialforge.persistence.repository import ExperimentRecord, is_extension_run, spec_hash
+from sqlalchemy.orm import Session
 
 from db.config import resolve_db_url, sqlite_file_path
 from db.models.common import APP_F1
@@ -271,6 +273,8 @@ class LabService:
         self.setup_profiles = SetupProfiles(self.data_dir / "setup-profiles", fallback=(repo_profiles_dir(),))
         self._calibration_jobs: dict[str, dict[str, Any]] = {}  # setup-calibration job id -> live job
         self._recovery_jobs: dict[str, dict[str, Any]] = {}  # experiment id -> live recovery controller
+        self._recovery_tasks: dict[str, asyncio.Task] = {}  # experiment id -> live recovery task
+        self._recovery_dir = self.data_dir / "recovery-jobs"  # persisted recovery job state (survives restarts)
         env_max = os.environ.get(ENV_MAX_EXPERIMENT_SECONDS, "").strip()
         self.max_experiment_seconds: float = (
             max_experiment_seconds if max_experiment_seconds is not None else (float(env_max) if env_max else DEFAULT_MAX_EXPERIMENT_SECONDS)
@@ -306,6 +310,17 @@ class LabService:
             except Exception as exc:  # noqa: BLE001
                 log.warning("could not resume Run extra for %s: %s", job["experiment_id"], exc)
                 self.repo.update_extension(job["extension_id"], "failed", error=f"could not resume after restart: {exc}")
+        for job in self._stored_recovery_jobs():  # an auto-recovery controller interrupted by the restart resumes too
+            exp_id = job["experiment_id"]
+            try:
+                self._register_adapter(self.repo.get_spec(exp_id))
+                self._recovery_jobs[exp_id] = job
+                self._launch_recovery(exp_id)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("could not resume auto-recovery for %s: %s", exp_id, exc)
+                job["status"] = "interrupted"
+                job["error"] = f"could not resume after restart: {exc}"
+                self._save_recovery(job)
         return actions
 
     async def _probe_and_cache(self, timeout_s: float = STARTUP_PROBE_SECONDS) -> SimulatorStatus:
@@ -463,7 +478,10 @@ class LabService:
         extra = [t for t in self._extra_tasks.values() if not t.done()]
         for t in extra:
             t.cancel()
-        await asyncio.gather(*extra, return_exceptions=True)
+        rec = [t for t in self._recovery_tasks.values() if not t.done()]
+        for t in rec:
+            t.cancel()
+        await asyncio.gather(*extra, *rec, return_exceptions=True)
         await self.runner.shutdown()
         await self.registry.shutdown_all()
         runner_shutdown = getattr(self.speed_dreams_runner, "shutdown", None)
@@ -1023,10 +1041,76 @@ class LabService:
         return {"job_id": job_id, "status": "running", "steps_planned": len(steps)}
 
     # ------------------------------------------------------------------ automatic recovery
-    def recovery_start(self, exp_id: str) -> dict[str, Any]:
-        """Start the bounded recovery controller for an experiment with failed runs."""
+    # Recovery job state is persisted as JSON under ``data_dir/recovery-jobs`` so a restart does not
+    # lose the exhausted/replaced bookkeeping or silently report a recovery that never finished.
+    @staticmethod
+    def _recovery_filename(exp_id: str) -> str:
+        return "".join(c if c.isalnum() or c in "-_." else "_" for c in exp_id) + ".json"
+
+    def _recovery_path(self, exp_id: str) -> Path:
+        return self._recovery_dir / self._recovery_filename(exp_id)
+
+    @staticmethod
+    def _restore_recovery_job(data: dict[str, Any]) -> dict[str, Any]:
+        job = dict(data)
+        job["exhausted"] = set(job.get("exhausted") or [])
+        job["replaced"] = set(job.get("replaced") or [])
+        job.setdefault("actions", [])
+        job.setdefault("consecutive_infra", 0)
+        job.setdefault("cancel_requested", False)
+        job.setdefault("recovery_budget", 0)
+        job.setdefault("recovery_replacements", 0)
+        job.setdefault("base_budget", None)  # run_budget before this job's approved extension
+        job.setdefault("budget_blocked", False)
+        job.setdefault("summary", None)
+        job.setdefault("error", None)
+        job.setdefault("finished_at", None)
+        return job
+
+    def _save_recovery(self, job: dict[str, Any]) -> None:
+        try:
+            self._recovery_dir.mkdir(parents=True, exist_ok=True)
+            public = {k: v for k, v in job.items() if k != "cancel_requested"}
+            public["exhausted"] = sorted(job.get("exhausted") or [])
+            public["replaced"] = sorted(job.get("replaced") or [])
+            path = self._recovery_path(job["experiment_id"])
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(public, indent=2, default=str) + "\n", encoding="utf-8")
+            tmp.replace(path)
+        except OSError:
+            log.warning("could not persist the recovery job of %s", job.get("experiment_id"), exc_info=True)
+
+    def _load_recovery(self, exp_id: str) -> dict[str, Any] | None:
+        try:
+            data = json.loads(self._recovery_path(exp_id).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        return self._restore_recovery_job(data) if isinstance(data, dict) and data.get("experiment_id") else None
+
+    def _stored_recovery_jobs(self) -> list[dict[str, Any]]:
+        if not self._recovery_dir.is_dir():
+            return []
+        out = []
+        for path in sorted(self._recovery_dir.glob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(data, dict) and data.get("experiment_id"):
+                out.append(self._restore_recovery_job(data))
+        return out
+
+    def recovery_start(self, exp_id: str, recovery_budget: int = 0) -> dict[str, Any]:
+        """Start the bounded recovery controller for an experiment with failed runs.
+
+        ``recovery_budget`` is the number of *additional* run slots explicitly approved for
+        replacements, on top of the experiment's ``run_budget``. Leftover design slots may still be
+        used first; the extra slots are only consumed once the original budget is full."""
         res = self._result(exp_id)
-        if self._recovery_alive(exp_id):
+        if isinstance(recovery_budget, bool) or not isinstance(recovery_budget, int) or not 0 <= recovery_budget <= auto_recovery.MAX_RECOVERY_BUDGET:
+            raise ValueError(f"recovery_budget must be a whole number from 0 to {auto_recovery.MAX_RECOVERY_BUDGET}")
+        existing = self._recovery_jobs.get(exp_id) or self._load_recovery(exp_id)
+        if existing is not None and existing.get("status") == "running":
             raise Conflict("a recovery controller is already active for this experiment")
         failed = [r for r in res.runs if r.status == RunStatus.FAILED]
         if not failed:
@@ -1034,39 +1118,230 @@ class LabService:
         if any(r.status in (RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.CREATED, RunStatus.WAITING_FOR_MEASUREMENTS) for r in res.runs):
             raise Conflict("wait for the current runs to finish before recovering")
         self._register_adapter(res.spec)
+        base_budget = res.spec.run_budget
+        if recovery_budget:
+            self._extend_run_budget(exp_id, recovery_budget)
         job = {"experiment_id": exp_id, "status": "running", "actions": [], "consecutive_infra": 0,
-               "error": None, "started_at": datetime.now(UTC).isoformat(), "cancel_requested": False,
-               "summary": None}
+               "error": None, "started_at": datetime.now(UTC).isoformat(), "finished_at": None,
+               "summary": None, "cancel_requested": False,
+               "exhausted": set(), "replaced": set(),
+               "recovery_budget": recovery_budget, "recovery_replacements": 0,
+               "base_budget": base_budget, "budget_blocked": False}
         self._recovery_jobs[exp_id] = job
-        asyncio.create_task(self._recovery_loop(exp_id))
-        return {"status": "running", "experiment_id": exp_id, "failed": len(failed)}
+        self._save_recovery(job)
+        self._launch_recovery(exp_id)
+        return {"status": "running", "experiment_id": exp_id, "failed": len(failed), "recovery_budget": recovery_budget}
+
+    def _launch_recovery(self, exp_id: str) -> None:
+        task = asyncio.create_task(self._recovery_loop(exp_id))
+        self._recovery_tasks[exp_id] = task
+        task.add_done_callback(lambda _t, e=exp_id: self._recovery_tasks.pop(e, None))
 
     def _recovery_alive(self, exp_id: str) -> bool:
         job = self._recovery_jobs.get(exp_id)
         return bool(job and job["status"] == "running")
 
     def recovery_status(self, exp_id: str) -> dict[str, Any]:
-        job = self._recovery_jobs.get(exp_id)
+        job = self._recovery_jobs.get(exp_id) or self._load_recovery(exp_id)
         if job is None:
             raise NotFound(exp_id)
-        return {k: v for k, v in job.items() if k != "cancel_requested"}
+        return {k: v for k, v in job.items() if k not in ("cancel_requested", "exhausted", "replaced")}
 
     def recovery_cancel(self, exp_id: str) -> dict[str, Any]:
         job = self._recovery_jobs.get(exp_id)
         if job is None:
-            raise NotFound(exp_id)
+            job = self._load_recovery(exp_id)
+            if job is None:
+                raise NotFound(exp_id)
+            if job.get("status") == "running":  # no live controller (e.g. resume failed): close it out
+                job["status"] = "cancelled"
+                job["finished_at"] = datetime.now(UTC).isoformat()
+                self._save_recovery(job)
+            return self.recovery_status(exp_id)
         job["cancel_requested"] = True
         return self.recovery_status(exp_id)
+
+    @staticmethod
+    def _recovery_outcome(res: ExperimentResult, job: dict[str, Any]) -> str:
+        """Terminal status of a recovery controller, computed from the *remaining* failed runs.
+
+        ``completed`` only when no failed run is left. A failed run marked ``recovery=infeasible`` is a
+        preserved experimental observation (e.g. a genuine no-completed-lap result), not an unresolved
+        fault. Anything else still FAILED means the recovery did not finish its job: ``partial`` for
+        unresolved non-infeasible failures, ``budget_exhausted`` when the only thing missing was
+        approved replacement budget."""
+        failed_runs = [r for r in res.runs if r.status == RunStatus.FAILED]
+        if not failed_runs:
+            return "completed"
+        unresolved = [r for r in failed_runs if (r.metadata or {}).get("recovery") != "infeasible"]
+        if unresolved:
+            return "partial"
+        budget_blocked = job.get("budget_blocked") or any(
+            a.get("action") == "infeasible_no_replacement" and "budget" in str(a.get("reason", ""))
+            for a in job.get("actions", [])
+        )
+        return "budget_exhausted" if budget_blocked else "completed_with_infeasible_runs"
+
+    async def _replacement_pool(self, spec: ExperimentSpec, res: ExperimentResult,
+                                adapter, seed: int) -> list[dict[str, Any]]:
+        """Simulator-valid replacement candidates, largest pool first (a saturated design space
+        legitimately yields fewer unseen configurations)."""
+        pool: list[dict[str, Any]] = []
+        for count in (8, 4, 2, 1):
+            try:
+                pool = self.svc.designer.random_extension(spec, res.runs, count, seed)
+                break
+            except Exception:  # noqa: BLE001 - DesignError when the unseen space is exhausted
+                continue
+        valid: list[dict[str, Any]] = []
+        for cfg in pool:
+            try:
+                await adapter.validate(cfg)
+            except Exception:  # noqa: BLE001
+                continue
+            valid.append(cfg)
+        return valid
+
+    @staticmethod
+    def _max_abs_coded(spec: ExperimentSpec, cfg: dict[str, Any]) -> float:
+        vals = []
+        for f in spec.treatment_factors:
+            if f.is_numeric:
+                try:
+                    vals.append(abs(f.encode(cfg[f.name])))
+                except (KeyError, TypeError, ValueError, ZeroDivisionError):
+                    pass
+        return max(vals, default=1.0)
+
+    def _balanced_pick(self, spec: ExperimentSpec, res: ExperimentResult,
+                       candidates: list[dict[str, Any]]) -> dict[str, Any]:
+        """Screening designs (factorial / fractional / OFAT): pick the candidate that best preserves
+        factor balance — the signed sums of every main effect and every two-factor product over the
+        existing design plus the candidate stay as close to zero as possible, which keeps the
+        fraction's coverage and estimability intact."""
+        tf = [f for f in spec.treatment_factors if f.is_numeric]
+        if not tf:
+            return candidates[0]
+
+        def xvec(cfg: dict[str, Any]) -> dict[str, float]:
+            out = {}
+            for f in tf:
+                try:
+                    out[f.name] = f.encode(cfg[f.name])
+                except (KeyError, TypeError, ValueError, ZeroDivisionError):
+                    return {}
+            return out
+
+        mains = {f.name: 0.0 for f in tf}
+        pairs = {(a.name, b.name): 0.0 for a, b in itertools.combinations(tf, 2)}
+        for r in res.runs:
+            x = xvec(r.configuration)
+            if not x:
+                continue
+            for n in mains:
+                mains[n] += x[n]
+            for (a, b), _ in pairs.items():
+                pairs[(a, b)] += x[a] * x[b]
+
+        def score(cfg: dict[str, Any]) -> float:
+            x = xvec(cfg)
+            if not x:
+                return float("inf")
+            s = sum(abs(mains[n] + x[n]) for n in mains)
+            s += sum(abs(pairs[k] + x[k[0]] * x[k[1]]) for k in pairs)
+            return s
+
+        return min(candidates, key=score)
+
+    def _d_optimal_pick(self, spec: ExperimentSpec, res: ExperimentResult,
+                        candidates: list[dict[str, Any]]) -> dict[str, Any]:
+        """Response-surface designs (CCD / Box-Behnken): pick the candidate maximising the D-optimality
+        criterion ``x'(X'X)^-1 x`` of the full quadratic model matrix — the greedy step of a
+        D-optimal augmentation."""
+        from trialforge.analysis.design_matrix import quadratic_columns
+
+        configs = [r.configuration for r in res.runs]
+        if not configs:
+            return candidates[0]
+        X, _ = quadratic_columns(spec, configs)
+        if X.size == 0:
+            return candidates[0]
+        try:
+            a_inv = np.linalg.pinv(X.T @ X)
+        except np.linalg.LinAlgError:
+            return candidates[0]
+        best, best_score = candidates[0], -float("inf")
+        for cfg in candidates:
+            xc, _ = quadratic_columns(spec, [cfg])
+            if xc.size == 0:
+                continue
+            score = float(xc @ a_inv @ xc.T)
+            if score > best_score:
+                best, best_score = cfg, score
+        return best
+
+    def _choose_replacement(self, spec: ExperimentSpec, res: ExperimentResult,
+                            candidates: list[dict[str, Any]], *, prefer_center: bool = False) -> dict[str, Any] | None:
+        """Design-aware choice of one replacement configuration from simulator-valid candidates.
+
+        A failed centre point is replaced by a centre-ish candidate when the pool has one, so pure
+        error stays estimable. Screening designs keep factor/interaction balance; response-surface
+        designs use D-optimal selection; other designs take the first unseen feasible candidate."""
+        if not candidates:
+            return None
+        pool = candidates
+        if prefer_center:
+            centred = [c for c in candidates if self._max_abs_coded(spec, c) <= 0.25]
+            if centred:
+                pool = centred
+        method = getattr(res.plan, "method", "") or ""
+        if method in ("central_composite", "box_behnken"):
+            return self._d_optimal_pick(spec, res, pool)
+        if method in ("factorial", "fractional_factorial", "ofat"):
+            return self._balanced_pick(spec, res, pool)
+        return pool[0]
+
+    def _extend_run_budget(self, exp_id: str, extra: int) -> None:
+        """Persist an explicitly approved run-budget extension for auto-recovery replacements.
+
+        ``save_experiment`` refuses spec changes once runs exist, so the amended spec is written
+        directly and ``spec_hash`` recomputed so integrity checks stay consistent. The extension is
+        recorded in ``metadata['recovery_budget_total']``; the design plan and existing runs are
+        untouched — only the ceiling on future runs grows."""
+        spec = self.repo.get_spec(exp_id)
+        spec.run_budget += extra
+        meta = dict(spec.metadata or {})
+        meta["recovery_budget_total"] = int(meta.get("recovery_budget_total") or 0) + extra
+        spec.metadata = meta
+        with Session(self.repo.engine) as s, s.begin():
+            rec = s.get(ExperimentRecord, exp_id)
+            if rec is None:
+                raise NotFound(exp_id)
+            rec.spec_json, rec.spec_hash = spec.model_dump_json(), spec_hash(spec)
+            rec.updated_at = datetime.now(UTC)
+        self.svc._spec_overrides[exp_id] = spec
+
+    def _add_recovery_runs(self, exp_id: str, configurations: list[dict[str, Any]], job: dict[str, Any],
+                           res: ExperimentResult, *, replaces_run_id: str, failure_class: str | None) -> list:
+        """Append replacement runs. The spec's ``run_budget`` already includes this job's approved
+        ``recovery_budget`` (persisted by ``_extend_run_budget``); per-job accounting in the loop
+        keeps this job inside its own approval."""
+        return self.svc.add_runs(
+            exp_id, configurations, iteration=self._next_iteration(res), source="auto_recovery",
+            record_in_plan=False,
+            extra_metadata={"recovery_replaces": replaces_run_id, "failure_class": failure_class})
 
     async def _recovery_loop(self, exp_id: str) -> None:
         """Drive failed runs through retry / replace / pause until nothing actionable remains."""
         job = self._recovery_jobs[exp_id]
-        exhausted: set[str] = set()
-        replaced: set[str] = set()
+        exhausted: set[str] = job["exhausted"]
+        replaced: set[str] = job["replaced"]
         try:
             while True:
                 if job["cancel_requested"]:
                     job["status"] = "cancelled"
+                    job["finished_at"] = datetime.now(UTC).isoformat()
+                    self._save_recovery(job)
                     return
                 res = self._result(exp_id)
                 spec = res.spec
@@ -1081,8 +1356,10 @@ class LabService:
                     continue
                 failed = [r for r in res.runs if r.status == RunStatus.FAILED and r.run_id not in exhausted]
                 if not failed:
-                    job["status"] = "completed"
+                    job["status"] = self._recovery_outcome(res, job)
                     job["summary"] = self._summary(res)["counts"]
+                    job["finished_at"] = datetime.now(UTC).isoformat()
+                    self._save_recovery(job)
                     return
                 run = failed[0]
                 cls = failure_class(run.error)
@@ -1096,55 +1373,72 @@ class LabService:
                 if action == "exhausted":
                     exhausted.add(run.run_id)
                     job["actions"].append({"run_id": run.run_id, "failure_class": cls, "action": "exhausted", "attempts": run.attempts})
+                    self._save_recovery(job)
                     continue
                 if action == "pause":
                     job["status"] = "paused"
                     job["error"] = (f"paused at run {run.run_id} ({cls or 'unknown'}): "
                                     f"{(run.error or '')[:300]} — inspect diagnostics before continuing")
                     job["summary"] = self._summary(res)["counts"]
+                    job["finished_at"] = datetime.now(UTC).isoformat()
+                    self._save_recovery(job)
                     return
                 if action == "retry":
                     self.svc.retry_run(exp_id, run.run_id)
                     self.runner.submit(exp_id)
                     job["actions"].append({"run_id": run.run_id, "failure_class": cls, "action": "retry", "attempts": run.attempts})
+                    self._save_recovery(job)
                     continue
-                # action == "replace": the failure is a property of the configuration; preserve it and
-                # queue one replacement candidate inside the verified factor ranges.
+                # action == "replace": the failure is a property of the configuration; preserve it as an
+                # infeasible observation and queue one design-aware replacement candidate.
                 stored = next((r for r in self.repo.list_runs(exp_id) if r.run_id == run.run_id), None)
                 if stored is not None:
                     stored.metadata = {**stored.metadata, "recovery": "infeasible", "failure_class": cls}
                     self.repo.save_run(stored)
-                remaining = spec.run_budget - len(res.runs)
+                # Slots under the pre-extension budget are design slots; beyond it only this job's
+                # approved recovery_budget may be spent (already persisted into spec.run_budget).
+                base = job.get("base_budget")
+                if base is None:
+                    base = spec.run_budget - int(job.get("recovery_budget") or 0)
+                design_left = int(base) - len(res.runs)
+                recovery_left = int(job.get("recovery_budget") or 0) - int(job.get("recovery_replacements") or 0)
+                can_replace = run.run_id not in replaced and (design_left > 0 or recovery_left > 0)
                 replacement = None
-                if remaining > 0 and run.run_id not in replaced:
+                if can_replace:
                     replaced.add(run.run_id)
                     _name, adapter = self.registry.select(spec)
-                    seed = (spec.random_seed or 0) + len(res.runs) * 7919
-                    for cfg in self.svc.designer.random_extension(spec, res.runs, 8, seed):
-                        try:
-                            await adapter.validate(cfg)
-                        except Exception:  # noqa: BLE001
-                            continue
-                        replacement = cfg
-                        break
+                    seed = (spec.random_seed or 0) + len(res.runs) * 7919 + int(job.get("recovery_replacements") or 0) * 104729
+                    pool = await self._replacement_pool(spec, res, adapter, seed)
+                    replacement = self._choose_replacement(
+                        spec, res, pool,
+                        prefer_center=bool((run.metadata or {}).get("center_point")))
                 if replacement is None:
+                    over_budget = design_left <= 0 and recovery_left <= 0
+                    if over_budget:
+                        job["budget_blocked"] = True
                     job["actions"].append({"run_id": run.run_id, "failure_class": cls, "action": "infeasible_no_replacement",
-                                           "reason": "run budget exhausted" if remaining <= 0 else "no valid candidate"})
+                                           "reason": "run budget exhausted" if over_budget else "no valid candidate"})
                     exhausted.add(run.run_id)
+                    self._save_recovery(job)
                     continue
-                self.svc.add_runs(exp_id, [replacement], iteration=self._next_iteration(res), source="auto_recovery",
-                                  record_in_plan=False,
-                                  extra_metadata={"recovery_replaces": run.run_id, "failure_class": cls})
+                self._add_recovery_runs(exp_id, [replacement], job, res,
+                                        replaces_run_id=run.run_id, failure_class=cls)
+                if design_left <= 0:
+                    job["recovery_replacements"] = int(job.get("recovery_replacements") or 0) + 1
+                # the original failure is accounted for by its replacement: do not reprocess it
+                exhausted.add(run.run_id)
                 job["actions"].append({"run_id": run.run_id, "failure_class": cls, "action": "replace",
                                        "replacement": replacement})
                 self.runner.submit(exp_id)
+                self._save_recovery(job)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
             log.exception("auto recovery failed for %s", exp_id)
             job["status"] = "failed"
             job["error"] = f"{type(exc).__name__}: {exc}"
-            job["summary"] = self._summary(self._result(exp_id))["counts"]
+            job["finished_at"] = datetime.now(UTC).isoformat()
+            self._save_recovery(job)
 
     def calibration_status(self, job_id: str) -> dict[str, Any]:
         job = self._calibration_jobs.get(job_id)
@@ -1158,6 +1452,56 @@ class LabService:
             raise NotFound(job_id)
         job["cancel_requested"] = True
         return self.calibration_status(job_id)
+
+    def calibration_proposal(self, job_id: str) -> dict[str, Any]:
+        """Proposed safe experimental ranges derived from a finished calibration job.
+
+        For every calibrated parameter the proposal is the tested [low, high] interval when both
+        bounds completed a lap; when only one bound produced a measurement the proposal shrinks to
+        the interval between the stock value and that bound; a parameter whose bounds both failed
+        gets no proposal. Lap-time deltas against the stock baseline are included so the reviewer
+        can see what each extreme costs before approving the range."""
+        job = self._calibration_jobs.get(job_id)
+        if job is None:
+            raise NotFound(job_id)
+        if job.get("status") != "done":
+            raise Conflict("the calibration job has not finished; wait for it to complete")
+        steps = job.get("steps") or []
+        baseline = next((s for s in steps if s.get("kind") == "baseline" and s.get("status") == "completed"), None)
+        base_lt = baseline.get("best_lap_time") if baseline else None
+        stock_cfg = (baseline or {}).get("configuration") or {}
+        known = self.setup_profile_view(job["car"]).get("parameters", {})
+
+        def pick(name: str, bound: str) -> dict[str, Any] | None:
+            return next((s for s in steps if s.get("parameter") == name and s.get("bound") == bound
+                         and s.get("status") == "completed" and s.get("best_lap_time") is not None), None)
+
+        parameters: dict[str, Any] = {}
+        for name in job.get("parameters") or []:
+            low, high = pick(name, "low"), pick(name, "high")
+            info = known.get(name) or {}
+            lo_v = (low or {}).get("configuration", {}).get(name)
+            hi_v = (high or {}).get("configuration", {}).get(name)
+            stock = stock_cfg.get(name)
+            if lo_v is not None and hi_v is not None:
+                smin, smax = min(lo_v, hi_v), max(lo_v, hi_v)
+            elif lo_v is not None and stock is not None:
+                smin, smax = min(stock, lo_v), max(stock, lo_v)
+            elif hi_v is not None and stock is not None:
+                smin, smax = min(stock, hi_v), max(stock, hi_v)
+            else:
+                smin = smax = None
+            lo_lt = (low or {}).get("best_lap_time")
+            hi_lt = (high or {}).get("best_lap_time")
+            parameters[name] = {
+                "unit": info.get("unit"), "sim_low": info.get("sim_low"), "sim_high": info.get("sim_high"),
+                "tested_low": lo_v, "tested_high": hi_v,
+                "low_lap_time": lo_lt, "high_lap_time": hi_lt, "baseline_lap_time": base_lt,
+                "low_delta": round(lo_lt - base_lt, 4) if lo_lt is not None and base_lt is not None else None,
+                "high_delta": round(hi_lt - base_lt, 4) if hi_lt is not None and base_lt is not None else None,
+                "safe_min": smin, "safe_max": smax, "proposed": smin is not None,
+            }
+        return {"job_id": job_id, "car": job.get("car"), "baseline_lap_time": base_lt, "parameters": parameters}
 
     # ------------------------------------------------------------------ analysis & optimisation
     def _completed(self, exp_id: str) -> ExperimentResult:
@@ -1684,10 +2028,15 @@ class LabService:
         res = self._result(exp_id)
         spec = res.spec
         await self.runner.cancel(exp_id)  # idempotent: marks non-terminal runs cancelled and waits for the task
+        rec_task = self._recovery_tasks.pop(exp_id, None)
+        if rec_task is not None:
+            rec_task.cancel()  # a live recovery controller must not rewrite the job file after deletion
         if spec.adapter_name:
             self.registry.unregister(spec.adapter_name)
             self._sd_adapters = [a for a in self._sd_adapters if a.metadata.name != spec.adapter_name]
         self.repo.delete_experiment(exp_id, adapter_name=spec.adapter_name)
+        self._recovery_jobs.pop(exp_id, None)
+        self._recovery_path(exp_id).unlink(missing_ok=True)
         shutil.rmtree(self.data_dir / "speed-dreams-runs" / exp_id, ignore_errors=True)
         return {"deleted": exp_id}
 

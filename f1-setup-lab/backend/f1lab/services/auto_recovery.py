@@ -22,8 +22,17 @@ infrastructure              retry, but pause after
 ``MAX_ATTEMPTS_PER_RUN`` bounds retries of one run; ``BATCH_SIZE`` is 1 (one run at a
 time, matching the experiment's ``max_concurrency``). A recovered experiment never
 erases history: retries reuse the SDK's attempt mechanism, replacements are appended
-as new runs consuming the remaining run budget, and every action is recorded in the
-job state returned by ``recovery_status``.
+as new runs consuming the remaining run budget plus any explicitly approved
+``recovery_budget``, and every action is recorded in the job state returned by
+``recovery_status``.
+
+Terminal job statuses: ``completed`` (no failed runs remain),
+``completed_with_infeasible_runs`` (only preserved infeasible observations remain),
+``partial`` (unresolved non-infeasible failures remain), ``paused`` (an unexplained
+simulator fault needs diagnostics), ``budget_exhausted`` (replacements were needed but
+no run slots were left), plus ``cancelled``, ``failed`` and ``interrupted`` (the
+controller was lost to a restart before it could resume). A recovery is never reported
+as successful while unresolved failures remain.
 """
 
 from __future__ import annotations
@@ -31,6 +40,12 @@ from __future__ import annotations
 MAX_ATTEMPTS_PER_RUN = 3
 MAX_CONSECUTIVE_INFRA_FAILURES = 3
 BATCH_SIZE = 1
+MAX_RECOVERY_BUDGET = 100
+
+JOB_STATUSES = frozenset({
+    "running", "completed", "completed_with_infeasible_runs", "partial", "paused",
+    "budget_exhausted", "cancelled", "failed", "interrupted",
+})
 
 RETRYABLE_CLASSES = frozenset({"timeout", "engine_exit", "driver_preparation"})
 INFEASIBLE_CLASSES = frozenset({"no_completed_lap", "invalid_setup"})

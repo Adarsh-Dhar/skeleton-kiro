@@ -128,6 +128,13 @@ class CalibrationRequest(BaseModel):
                                   description="Factors to calibrate; empty means the mapped core set")
 
 
+class RecoverRequest(BaseModel):
+    """Auto-recovery: extra run slots explicitly approved for replacements, on top of the
+    experiment's run budget. 0 means replacements may only use leftover design slots."""
+
+    recovery_budget: int = Field(0, ge=0, le=100)
+
+
 class RepeatabilityRequest(BaseModel):
     """Repeatability check: the stock setup run N times to measure simulator variability."""
 
